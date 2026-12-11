@@ -1,9 +1,9 @@
 package me.mioclient.module.combat;
 
 import me.mioclient.BaritoneHelper_3;
+import me.mioclient.BooleanSetting;
 import me.mioclient.NumberSetting;
 import me.mioclient.StringSetting;
-import me.mioclient.BooleanSetting;
 import me.mioclient.api.Category;
 import me.mioclient.api.Setting;
 import me.mioclient.event.Listen;
@@ -56,7 +56,7 @@ public class AutoBuyTotem extends Module {
     private Stage stage = Stage.IDLE;
 
     public AutoBuyTotem() {
-        super("AutoBuyTotem", "Tự động /shop → chọn mục → chọn totem → click mua", Category.COMBAT);
+        super("AutoBuyTotem", "Tu dong /shop -> chon muc -> chon totem -> click mua", Category.COMBAT);
 
         targetCount    = add(new NumberSetting("Target", 8, 1, 64, 1));
         openCommand    = add(new StringSetting("OpenCommand", "shop"));
@@ -81,7 +81,7 @@ public class AutoBuyTotem extends Module {
         lastTotemCount = countTotems();
         wasOffhandEnabled = false;
         timer.reset();
-        debugMsg("Module bật - Target: " + targetCount.getValue());
+        debugMsg("Module bat - Target: " + targetCount.getValue());
     }
 
     @Override
@@ -90,7 +90,7 @@ public class AutoBuyTotem extends Module {
             setOffhand(true);
         }
         stage = Stage.IDLE;
-        debugMsg("Module tắt");
+        debugMsg("Module tat");
     }
 
     @Listen
@@ -99,7 +99,7 @@ public class AutoBuyTotem extends Module {
 
         int current = countTotems();
         if (current >= targetCount.getValue()) {
-            debugMsg("Đủ totem (" + current + "/" + targetCount.getValue() + ") → xong");
+            debugMsg("Du totem (" + current + "/" + targetCount.getValue() + ") -> xong");
             finish();
             return;
         }
@@ -111,7 +111,7 @@ public class AutoBuyTotem extends Module {
                     if (offhand != null && offhand.isToggled()) {
                         wasOffhandEnabled = true;
                         offhand.disable();
-                        debugMsg("Đã tắt Offhand");
+                        debugMsg("Da tat Offhand");
                     }
                 }
                 stage = Stage.OPEN_SHOP;
@@ -119,7 +119,7 @@ public class AutoBuyTotem extends Module {
             }
             case OPEN_SHOP -> {
                 sendCommand(openCommand.getValue());
-                debugMsg("Gửi lệnh /" + openCommand.getValue());
+                debugMsg("Gui lenh /" + openCommand.getValue());
                 stage = Stage.WAIT_MAIN_MENU;
                 timer.reset();
             }
@@ -130,7 +130,7 @@ public class AutoBuyTotem extends Module {
                         timer.reset();
                     }
                 } else if (timer.passed(3000)) {
-                    debugMsg("Timeout mở shop → thử lại");
+                    debugMsg("Timeout mo shop -> thu lai");
                     stage = Stage.OPEN_SHOP;
                     timer.reset();
                 }
@@ -173,18 +173,18 @@ public class AutoBuyTotem extends Module {
             }
             case BUYING -> {
                 if (buyCount >= maxBuys.getValue()) {
-                    debugMsg("Đạt MaxBuys → dừng");
+                    debugMsg("Dat MaxBuys -> dung");
                     finish();
                     return;
                 }
                 if (isInventoryFull() && !hasTotemSpace()) {
-                    debugMsg("Túi đầy / không còn chỗ chứa totem");
+                    debugMsg("Tui day / khong con cho chua totem");
                     stage = Stage.HANDLE_FULL;
                     timer.reset();
                     return;
                 }
                 if (!isGuiOpen()) {
-                    debugMsg("GUI bị đóng → mở lại từ đầu");
+                    debugMsg("GUI bi dong -> mo lai tu dau");
                     stage = Stage.OPEN_SHOP;
                     timer.reset();
                     return;
@@ -198,7 +198,7 @@ public class AutoBuyTotem extends Module {
                     if (now <= lastTotemCount) {
                         stuckCounter++;
                         if (stuckCounter >= 4) {
-                            debugMsg("Mua 4 lần mà totem không tăng → có thể full hoặc sai slot");
+                            debugMsg("Mua 4 lan ma totem khong tang -> co the full hoac sai slot");
                             stage = Stage.HANDLE_FULL;
                             timer.reset();
                             return;
@@ -213,17 +213,17 @@ public class AutoBuyTotem extends Module {
             case HANDLE_FULL -> {
                 if (dropWhenFull.getValue()) {
                     if (tryDropJunk()) {
-                        debugMsg("Đã drop item rác → tiếp tục mua");
+                        debugMsg("Da drop item rac -> tiep tuc mua");
                         stuckCounter = 0;
                         stage = Stage.BUYING;
                         timer.reset();
                     } else {
-                        debugMsg("Không còn gì để drop / vẫn full → dừng");
-                        sendChat("§c[AutoBuyTotem] Túi đầy, không mua thêm được!");
+                        debugMsg("Khong con gi de drop / van full -> dung");
+                        sendChat("§c[AutoBuyTotem] Tui day, khong mua them duoc!");
                         finish();
                     }
                 } else {
-                    sendChat("§c[AutoBuyTotem] Túi đầy! Bật DropWhenFull hoặc dọn túi.");
+                    sendChat("§c[AutoBuyTotem] Tui day! Bat DropWhenFull hoac don tui.");
                     finish();
                 }
             }
@@ -286,7 +286,7 @@ public class AutoBuyTotem extends Module {
     private void clickSlot(int slot) {
         if (slot < 0) return;
         if (!(mc.currentScreen instanceof HandledScreen<?>)) {
-            debugMsg("Không có GUI để click slot " + slot);
+            debugMsg("Khong co GUI de click slot " + slot);
             return;
         }
         if (mc.interactionManager != null) {
@@ -306,7 +306,7 @@ public class AutoBuyTotem extends Module {
         }
         if (wasOffhandEnabled) {
             setOffhand(true);
-            debugMsg("Đã bật lại Offhand");
+            debugMsg("Da bat lai Offhand");
         }
         stage = Stage.DONE;
         disable();
@@ -355,83 +355,6 @@ public class AutoBuyTotem extends Module {
 
     private void setOffhand(boolean enable) {
         Module offhand = getOffhandModule();
-        if (offhand == null) return;
-        if (enable && !offhand.isToggled()) {
-            offhand.enable();
-        } else if (!enable && offhand.isToggled()) {
-            offhand.disable();
-        }
-        if (enable) wasOffhandEnabled = false;
-    }
-}
-rentScreen instanceof HandledScreen<?>)) {
-            debugMsg("Không có GUI để click slot " + slot);
-            return;
-        }
-        int syncId = mc.player.currentScreenHandler.syncId;
-        mc.interactionManager.clickSlot(syncId, slot, 0, SlotActionType.PICKUP, mc.player);
-    }
-
-    private boolean isGuiOpen() {
-        return mc.currentScreen instanceof HandledScreen<?>
-                || mc.currentScreen instanceof GenericContainerScreen;
-    }
-
-    private void finish() {
-        if (closeAfter.getValue() && mc.currentScreen != null) {
-            mc.player.closeHandledScreen();
-        }
-        if (wasOffhandEnabled) {
-            setOffhand(true);
-            debugMsg("Đã bật lại Offhand");
-        }
-        stage = Stage.DONE;
-        disable();
-    }
-
-    private int countTotems() {
-        int count = 0;
-        for (int i = 0; i < 36; i++) {
-            ItemStack stack = mc.player.getInventory().getStack(i);
-            if (stack.isOf(Items.TOTEM_OF_UNDYING)) {
-                count += stack.getCount();
-            }
-        }
-        if (mc.player.getOffHandStack().isOf(Items.TOTEM_OF_UNDYING)) {
-            count += mc.player.getOffHandStack().getCount();
-        }
-        return count;
-    }
-
-    private void sendCommand(String cmd) {
-        if (cmd == null || cmd.isBlank()) return;
-        cmd = cmd.trim();
-        if (cmd.startsWith("/")) cmd = cmd.substring(1);
-        mc.player.networkHandler.sendChatCommand(cmd);
-    }
-
-    private void sendChat(String msg) {
-        if (mc.player != null) {
-            mc.player.sendMessage(Text.literal(msg), false);
-        }
-    }
-
-    private void debugMsg(String msg) {
-        if (debug.getValue()) {
-            sendChat("§7[AutoBuyTotem] §f" + msg);
-        }
-    }
-
-    private Offhand getOffhand() {
-        try {
-            return (Offhand) BaritoneHelper_3.baritoneHelper_4.getModule117(Offhand.class);
-        } catch (Exception e) {
-            return null;
-        }
-    }
-
-    private void setOffhand(boolean enable) {
-        Offhand offhand = getOffhand();
         if (offhand == null) return;
         if (enable && !offhand.isToggled()) {
             offhand.enable();
