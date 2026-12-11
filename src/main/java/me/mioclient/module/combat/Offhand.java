@@ -82,6 +82,11 @@ public class Offhand extends Module {
     public final MainhandHelper mainhandHelper;
     public static boolean flag4;
 
+    /* PlayerScreenHandler: main inv 9-35, hotbar 36-44, offhand 45 */
+    private static final int PLAYER_INV_START = 9;
+    private static final int PLAYER_HOTBAR_END = 44;
+    private static final int PLAYER_OFFHAND_SLOT = 45;
+
     /* compiled from: 0.java */
     /* loaded from: mio-yarn.jar:me/mioclient/module/combat/Offhand$Inner.class */
     class Inner extends MainhandHelper {
@@ -114,6 +119,25 @@ public class Offhand extends Module {
         this.gappleBind.do2329("GappleBind");
         this.safe.do2329("SafeHealth");
         do2666(this.custom);
+    }
+
+    /** Chỉ nhận slot trong inventory + 9 hotbar của player (không craft/armor/container). */
+    private boolean isPlayerInvOrHotbarSlot(int slot) {
+        return slot >= PLAYER_INV_START && slot <= PLAYER_HOTBAR_END;
+    }
+
+    /** Đang mở UI lạ (shop, rương, shulker...) hoặc không còn player inventory. */
+    private boolean isForeignContainerOpen() {
+        if (minecraftClient.player == null) {
+            return true;
+        }
+        if (minecraftClient.currentScreen instanceof GenericContainerScreen
+                || minecraftClient.currentScreen instanceof ShulkerBoxScreen
+                || minecraftClient.currentScreen instanceof CreativeInventoryScreen) {
+            return true;
+        }
+        // Screen handler khác player inventory = đang trong container
+        return minecraftClient.player.playerScreenHandler != minecraftClient.player.currentScreenHandler;
     }
 
     @Override // me.mioclient.module.Module
@@ -264,45 +288,68 @@ public class Offhand extends Module {
     }
 
     public void do906() {
+        // Không đụng shop / rương / shulker / bất kỳ container nào
+        if (isForeignContainerOpen()) {
+            return;
+        }
+
         OffhandMode offhandMode2661 = getOffhandMode2661();
         int i = offhandMode2661.get1240(this.crapple.getValue().booleanValue());
+
         if (this.num != -1 && (!(minecraftClient.currentScreen instanceof HandledScreen) || (minecraftClient.currentScreen instanceof InventoryScreen))) {
-            if (minecraftClient.player.getInventory().getStack(this.num >= 36 ? this.num - 36 : this.num).isOf(offhandMode2661.getItem1241(this.crapple.getValue().booleanValue())) && i != -1) {
+            int invIndex = this.num >= 36 ? this.num - 36 : this.num;
+            if (minecraftClient.player.getInventory().getStack(invIndex).isOf(offhandMode2661.getItem1241(this.crapple.getValue().booleanValue())) && i != -1) {
                 i = this.num;
             }
         }
+
         if (i == -1) {
             return;
         }
-        if ((this.containers.getValue().booleanValue() || !((minecraftClient.currentScreen instanceof ShulkerBoxScreen) || (minecraftClient.currentScreen instanceof GenericContainerScreen))) && i < minecraftClient.player.currentScreenHandler.slots.size()) {
-            ItemStack cursorStack = minecraftClient.player.currentScreenHandler.getCursorStack();
-            ItemStack stack = minecraftClient.player.currentScreenHandler.getSlot(i).getStack();
-            if (!stack.contains(DataComponentTypes.FOOD) || this.flag2) {
-                do2664();
-                int i2 = minecraftClient.player.currentScreenHandler.syncId;
-                if (!cursorStack.isEmpty() && !FireworksHelper.is454()) {
-                    minecraftClient.interactionManager.clickSlot(i2, FireworksHelper.get443(Items.AIR), 0, SlotActionType.PICKUP, minecraftClient.player);
-                }
-                if (this.f117.getValue().booleanValue() && minecraftClient.player.currentScreenHandler.getCursorStack().isEmpty()) {
-                    this.num = i;
-                    minecraftClient.interactionManager.clickSlot(i2, i, 40, SlotActionType.SWAP, minecraftClient.player);
-                    this.stopwatch.reset();
-                } else {
-                    do438(i);
-                    this.num = i;
-                }
-                flag4 = true;
-                do2665();
-                if (EntityControlSearchHelper4.is1538(minecraftClient.options.useKey) && stack.contains(DataComponentTypes.FOOD)) {
-                    minecraftClient.interactionManager.interactItem(minecraftClient.player, Hand.OFF_HAND);
-                }
+
+        // Chỉ lấy từ inventory + 9 hotbar (slot 9-44), không craft/armor/container
+        if (!isPlayerInvOrHotbarSlot(i)) {
+            return;
+        }
+
+        if (i >= minecraftClient.player.currentScreenHandler.slots.size()) {
+            return;
+        }
+
+        ItemStack cursorStack = minecraftClient.player.currentScreenHandler.getCursorStack();
+        ItemStack stack = minecraftClient.player.currentScreenHandler.getSlot(i).getStack();
+        if (!stack.contains(DataComponentTypes.FOOD) || this.flag2) {
+            do2664();
+            int i2 = minecraftClient.player.currentScreenHandler.syncId;
+            if (!cursorStack.isEmpty() && !FireworksHelper.is454()) {
+                minecraftClient.interactionManager.clickSlot(i2, FireworksHelper.get443(Items.AIR), 0, SlotActionType.PICKUP, minecraftClient.player);
+            }
+            if (this.f117.getValue().booleanValue() && minecraftClient.player.currentScreenHandler.getCursorStack().isEmpty()) {
+                this.num = i;
+                minecraftClient.interactionManager.clickSlot(i2, i, 40, SlotActionType.SWAP, minecraftClient.player);
+                this.stopwatch.reset();
+            } else {
+                do438(i);
+                this.num = i;
+            }
+            flag4 = true;
+            do2665();
+            if (EntityControlSearchHelper4.is1538(minecraftClient.options.useKey) && stack.contains(DataComponentTypes.FOOD)) {
+                minecraftClient.interactionManager.interactItem(minecraftClient.player, Hand.OFF_HAND);
             }
         }
     }
 
     public void do438(int i) {
-        if (this.stopwatch.is419(this.delay.getValue().intValue()) && minecraftClient.player.currentScreenHandler.slots.size() > 45) {
-            FireworksHelper.do441(i, 45);
+        // Chỉ swap khi vẫn đang ở player inventory và slot hợp lệ
+        if (isForeignContainerOpen()) {
+            return;
+        }
+        if (!isPlayerInvOrHotbarSlot(i)) {
+            return;
+        }
+        if (this.stopwatch.is419(this.delay.getValue().intValue()) && minecraftClient.player.currentScreenHandler.slots.size() > PLAYER_OFFHAND_SLOT) {
+            FireworksHelper.do441(i, PLAYER_OFFHAND_SLOT);
             this.stopwatch.reset();
         }
     }
@@ -338,14 +385,22 @@ public class Offhand extends Module {
         return autoCrystal.isToggled() && autoCrystal.forceSuicide.getValue().booleanValue() && this.item.getValue() == OffhandMode.Totem;
     }
 
+    /**
+     * Chỉ cho Offhand chạy khi đang ở inventory người chơi
+     * (không shop, không rương, không shulker).
+     */
     public boolean is2669() {
-        if (this.f117.getValue().booleanValue()) {
-            return true;
+        if (minecraftClient.player == null) {
+            return false;
         }
-        return ((minecraftClient.currentScreen instanceof CreativeInventoryScreen) || minecraftClient.player.playerScreenHandler != minecraftClient.player.currentScreenHandler || (minecraftClient.currentScreen instanceof GenericContainerScreen)) ? false : true;
+        if (isForeignContainerOpen()) {
+            return false;
+        }
+        // Chỉ player inventory handler
+        return minecraftClient.player.playerScreenHandler == minecraftClient.player.currentScreenHandler;
     }
 
     public static boolean is929() {
         return flag4 && offhand.isToggled();
     }
-}
+                }
