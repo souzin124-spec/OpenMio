@@ -58,19 +58,19 @@ public class AutoBuyTotem extends Module {
     public AutoBuyTotem() {
         super("AutoBuyTotem", "Tu dong /shop -> chon muc -> chon totem -> click mua", Category.COMBAT);
 
-        targetCount    = add(new NumberSetting("Target", 8, 1, 64, 1));
-        openCommand    = add(new StringSetting("OpenCommand", "shop"));
-        categorySlot   = add(new NumberSetting("CategorySlot", 0, 0, 53, 1));
-        totemSlot      = add(new NumberSetting("TotemSlot", 0, 0, 53, 1));
-        buySlot        = add(new NumberSetting("BuySlot", 0, 0, 53, 1));
-        openDelay      = add(new NumberSetting("OpenDelay", 600, 200, 3000, 50));
-        stepDelay      = add(new NumberSetting("StepDelay", 500, 150, 2000, 50));
-        buyDelay       = add(new NumberSetting("BuyDelay", 700, 200, 2000, 50));
-        maxBuys        = add(new NumberSetting("MaxBuys", 30, 1, 64, 1));
-        disableOffhand = add(new BooleanSetting("DisableOffhand", true));
-        closeAfter     = add(new BooleanSetting("CloseAfter", true));
-        dropWhenFull   = add(new BooleanSetting("DropWhenFull", true));
-        debug          = add(new BooleanSetting("Debug", true));
+        targetCount    = new NumberSetting("Target", 8, 1, 64, 1);
+        openCommand    = new StringSetting("OpenCommand", "shop");
+        categorySlot   = new NumberSetting("CategorySlot", 0, 0, 53, 1);
+        totemSlot      = new NumberSetting("TotemSlot", 0, 0, 53, 1);
+        buySlot        = new NumberSetting("BuySlot", 0, 0, 53, 1);
+        openDelay      = new NumberSetting("OpenDelay", 600, 200, 3000, 50);
+        stepDelay      = new NumberSetting("StepDelay", 500, 150, 2000, 50);
+        buyDelay       = new NumberSetting("BuyDelay", 700, 200, 2000, 50);
+        maxBuys        = new NumberSetting("MaxBuys", 30, 1, 64, 1);
+        disableOffhand = new BooleanSetting("DisableOffhand", true);
+        closeAfter     = new BooleanSetting("CloseAfter", true);
+        dropWhenFull   = new BooleanSetting("DropWhenFull", true);
+        debug          = new BooleanSetting("Debug", true);
     }
 
     @Override
