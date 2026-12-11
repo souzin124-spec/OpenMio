@@ -3,6 +3,7 @@ package me.mioclient.module.combat;
 import me.mioclient.BaritoneHelper_3;
 import me.mioclient.BooleanSetting;
 import me.mioclient.NumberSetting;
+import me.mioclient.PhaseESPHelper;
 import me.mioclient.StringSetting;
 import me.mioclient.api.Category;
 import me.mioclient.api.Setting;
@@ -58,19 +59,23 @@ public class AutoBuyTotem extends Module {
     public AutoBuyTotem() {
         super("AutoBuyTotem", "Tu dong /shop -> chon muc -> chon totem -> click mua", Category.COMBAT);
 
-        targetCount    = new NumberSetting("Target", 8, 1, 64, 1);
+        // NumberSetting: (name, default, min, max) — KHÔNG có step
+        targetCount    = new NumberSetting<>("Target", 8, 1, 64);
         openCommand    = new StringSetting("OpenCommand", "shop");
-        categorySlot   = new NumberSetting("CategorySlot", 0, 0, 53, 1);
-        totemSlot      = new NumberSetting("TotemSlot", 0, 0, 53, 1);
-        buySlot        = new NumberSetting("BuySlot", 0, 0, 53, 1);
-        openDelay      = new NumberSetting("OpenDelay", 600, 200, 3000, 50);
-        stepDelay      = new NumberSetting("StepDelay", 500, 150, 2000, 50);
-        buyDelay       = new NumberSetting("BuyDelay", 700, 200, 2000, 50);
-        maxBuys        = new NumberSetting("MaxBuys", 30, 1, 64, 1);
+        categorySlot   = new NumberSetting<>("CategorySlot", 0, 0, 53);
+        totemSlot      = new NumberSetting<>("TotemSlot", 0, 0, 53);
+        buySlot        = new NumberSetting<>("BuySlot", 0, 0, 53);
+        openDelay      = new NumberSetting<>("OpenDelay", 600, 200, 3000);
+        stepDelay      = new NumberSetting<>("StepDelay", 500, 150, 2000);
+        buyDelay       = new NumberSetting<>("BuyDelay", 700, 200, 2000);
+        maxBuys        = new NumberSetting<>("MaxBuys", 30, 1, 64);
         disableOffhand = new BooleanSetting("DisableOffhand", true);
         closeAfter     = new BooleanSetting("CloseAfter", true);
         dropWhenFull   = new BooleanSetting("DropWhenFull", true);
         debug          = new BooleanSetting("Debug", true);
+
+        // Đăng ký settings với loader (bắt buộc để hiện trong GUI)
+        PhaseESPHelper.do1351(this);
     }
 
     @Override
@@ -95,10 +100,10 @@ public class AutoBuyTotem extends Module {
 
     @Listen
     public void onTick(TickEvent event) {
-        if (mc.player == null || mc.world == null) return;
+        if (is1469()) return; // player/world null
 
         int current = countTotems();
-        if (current >= targetCount.getValue()) {
+        if (current >= targetCount.getValue().intValue()) {
             debugMsg("Du totem (" + current + "/" + targetCount.getValue() + ") -> xong");
             finish();
             return;
@@ -125,11 +130,11 @@ public class AutoBuyTotem extends Module {
             }
             case WAIT_MAIN_MENU -> {
                 if (isGuiOpen()) {
-                    if (timer.passed(openDelay.getValue())) {
+                    if (timer.is419(openDelay.getValue().longValue())) {
                         stage = Stage.CLICK_CATEGORY;
                         timer.reset();
                     }
-                } else if (timer.passed(3000)) {
+                } else if (timer.is419(3000L)) {
                     debugMsg("Timeout mo shop -> thu lai");
                     stage = Stage.OPEN_SHOP;
                     timer.reset();
@@ -141,13 +146,18 @@ public class AutoBuyTotem extends Module {
                     timer.reset();
                     return;
                 }
-                clickSlot(categorySlot.getValue());
+                clickSlot(categorySlot.getValue().intValue());
                 debugMsg("Click CategorySlot: " + categorySlot.getValue());
                 stage = Stage.WAIT_CATEGORY;
                 timer.reset();
             }
             case WAIT_CATEGORY -> {
-                if (timer.passed(stepDelay.getValue())) {
+                if (!isGuiOpen()) {
+                    stage = Stage.OPEN_SHOP;
+                    timer.reset();
+                    return;
+                }
+                if (timer.is419(stepDelay.getValue().longValue())) {
                     stage = Stage.CLICK_TOTEM;
                     timer.reset();
                 }
@@ -158,13 +168,18 @@ public class AutoBuyTotem extends Module {
                     timer.reset();
                     return;
                 }
-                clickSlot(totemSlot.getValue());
+                clickSlot(totemSlot.getValue().intValue());
                 debugMsg("Click TotemSlot: " + totemSlot.getValue());
                 stage = Stage.WAIT_TOTEM;
                 timer.reset();
             }
             case WAIT_TOTEM -> {
-                if (timer.passed(stepDelay.getValue())) {
+                if (!isGuiOpen()) {
+                    stage = Stage.OPEN_SHOP;
+                    timer.reset();
+                    return;
+                }
+                if (timer.is419(stepDelay.getValue().longValue())) {
                     stage = Stage.BUYING;
                     lastTotemCount = countTotems();
                     stuckCounter = 0;
@@ -172,7 +187,7 @@ public class AutoBuyTotem extends Module {
                 }
             }
             case BUYING -> {
-                if (buyCount >= maxBuys.getValue()) {
+                if (buyCount >= maxBuys.getValue().intValue()) {
                     debugMsg("Dat MaxBuys -> dung");
                     finish();
                     return;
@@ -189,8 +204,8 @@ public class AutoBuyTotem extends Module {
                     timer.reset();
                     return;
                 }
-                if (timer.passed(buyDelay.getValue())) {
-                    clickSlot(buySlot.getValue());
+                if (timer.is419(buyDelay.getValue().longValue())) {
+                    clickSlot(buySlot.getValue().intValue());
                     buyCount++;
                     debugMsg("Click BuySlot " + buySlot.getValue() + " (" + buyCount + ")");
 
@@ -233,7 +248,7 @@ public class AutoBuyTotem extends Module {
 
     private boolean isInventoryFull() {
         for (int i = 0; i < 36; i++) {
-            if (mc.player.getInventory().getStack(i).isEmpty()) {
+            if (minecraftClient.player.getInventory().getStack(i).isEmpty()) {
                 return false;
             }
         }
@@ -242,13 +257,30 @@ public class AutoBuyTotem extends Module {
 
     private boolean hasTotemSpace() {
         for (int i = 0; i < 36; i++) {
-            ItemStack stack = mc.player.getInventory().getStack(i);
+            ItemStack stack = minecraftClient.player.getInventory().getStack(i);
             if (stack.isEmpty()) return true;
             if (stack.isOf(Items.TOTEM_OF_UNDYING) && stack.getCount() < stack.getMaxCount()) {
                 return true;
             }
         }
         return false;
+    }
+
+    /** Map inventory index (0-35) -> slot index trong currentScreenHandler khi GUI container đang mở. */
+    private int invIndexToScreenSlot(int invIndex) {
+        // Player inventory trong container GUI thường nằm sau các slot container.
+        // Với chest/shop 54-slot (6 hàng): player inv bắt đầu từ 54.
+        // Generic: dùng size - 36 + index (chuẩn cho hầu hết container GUI).
+        int handlerSize = minecraftClient.player.currentScreenHandler.slots.size();
+        if (handlerSize <= 36) {
+            // Chỉ player inventory (InventoryScreen)
+            return invIndex < 9 ? invIndex + 36 : invIndex;
+        }
+        int containerSlots = handlerSize - 36;
+        if (invIndex < 9) {
+            return containerSlots + 27 + invIndex; // hotbar
+        }
+        return containerSlots + (invIndex - 9); // main inv
     }
 
     private boolean tryDropJunk() {
@@ -261,18 +293,20 @@ public class AutoBuyTotem extends Module {
         };
 
         for (int i = 0; i < 36; i++) {
-            ItemStack stack = mc.player.getInventory().getStack(i);
+            ItemStack stack = minecraftClient.player.getInventory().getStack(i);
             if (stack.isEmpty() || stack.isOf(Items.TOTEM_OF_UNDYING)) continue;
 
             for (Item item : junk) {
                 if (stack.isOf(item)) {
-                    if (mc.interactionManager != null) {
-                        mc.interactionManager.clickSlot(
-                                mc.player.playerScreenHandler.syncId,
-                                i < 9 ? i + 36 : i,
-                                1,
+                    if (minecraftClient.interactionManager != null) {
+                        int syncId = minecraftClient.player.currentScreenHandler.syncId;
+                        int slotId = invIndexToScreenSlot(i);
+                        minecraftClient.interactionManager.clickSlot(
+                                syncId,
+                                slotId,
+                                1, // button 1 = drop 1 (THROW)
                                 SlotActionType.THROW,
-                                mc.player
+                                minecraftClient.player
                         );
                     }
                     debugMsg("Drop junk slot " + i + " (" + stack.getName().getString() + ")");
@@ -285,24 +319,25 @@ public class AutoBuyTotem extends Module {
 
     private void clickSlot(int slot) {
         if (slot < 0) return;
-        if (!(mc.currentScreen instanceof HandledScreen<?>)) {
+        if (!(minecraftClient.currentScreen instanceof HandledScreen<?>)) {
             debugMsg("Khong co GUI de click slot " + slot);
             return;
         }
-        if (mc.interactionManager != null) {
-            int syncId = mc.player.currentScreenHandler.syncId;
-            mc.interactionManager.clickSlot(syncId, slot, 0, SlotActionType.PICKUP, mc.player);
+        if (minecraftClient.interactionManager != null) {
+            int syncId = minecraftClient.player.currentScreenHandler.syncId;
+            // PICKUP = left click
+            minecraftClient.interactionManager.clickSlot(syncId, slot, 0, SlotActionType.PICKUP, minecraftClient.player);
         }
     }
 
     private boolean isGuiOpen() {
-        return mc.currentScreen instanceof HandledScreen<?>
-                || mc.currentScreen instanceof GenericContainerScreen;
+        return minecraftClient.currentScreen instanceof HandledScreen<?>
+                || minecraftClient.currentScreen instanceof GenericContainerScreen;
     }
 
     private void finish() {
-        if (closeAfter.getValue() && mc.currentScreen != null) {
-            mc.player.closeHandledScreen();
+        if (closeAfter.getValue() && minecraftClient.currentScreen != null) {
+            minecraftClient.player.closeHandledScreen();
         }
         if (wasOffhandEnabled) {
             setOffhand(true);
@@ -315,39 +350,42 @@ public class AutoBuyTotem extends Module {
     private int countTotems() {
         int count = 0;
         for (int i = 0; i < 36; i++) {
-            ItemStack stack = mc.player.getInventory().getStack(i);
+            ItemStack stack = minecraftClient.player.getInventory().getStack(i);
             if (stack.isOf(Items.TOTEM_OF_UNDYING)) {
                 count += stack.getCount();
             }
         }
-        if (mc.player.getOffHandStack().isOf(Items.TOTEM_OF_UNDYING)) {
-            count += mc.player.getOffHandStack().getCount();
+        if (minecraftClient.player.getOffHandStack().isOf(Items.TOTEM_OF_UNDYING)) {
+            count += minecraftClient.player.getOffHandStack().getCount();
         }
         return count;
     }
 
     private void sendCommand(String cmd) {
-        if (cmd == null || cmd.isBlank() || mc.player == null || mc.player.networkHandler == null) return;
+        if (cmd == null || cmd.isBlank()
+                || minecraftClient.player == null
+                || minecraftClient.player.networkHandler == null) return;
         String clean = cmd.trim();
         if (clean.startsWith("/")) clean = clean.substring(1);
-        mc.player.networkHandler.sendChatCommand(clean);
+        minecraftClient.player.networkHandler.sendChatCommand(clean);
     }
 
     private void sendChat(String msg) {
-        if (mc.player != null) {
-            mc.player.sendMessage(Text.literal(msg), false);
+        if (minecraftClient.player != null) {
+            minecraftClient.player.sendMessage(Text.literal(msg), false);
         }
     }
 
     private void debugMsg(String msg) {
-        if (debug.getValue()) {
+        if (Boolean.TRUE.equals(debug.getValue())) {
             sendChat("§7[AutoBuyTotem] §f" + msg);
         }
     }
 
     private Module getOffhandModule() {
         try {
-            return BaritoneHelper_3.baritoneHelper_4.getModule117(Module.class);
+            // Phải lấy đúng class Offhand, không phải Module.class
+            return BaritoneHelper_3.baritoneHelper_4.getModule117(Offhand.class);
         } catch (Exception e) {
             return null;
         }
@@ -363,4 +401,4 @@ public class AutoBuyTotem extends Module {
         }
         if (enable) wasOffhandEnabled = false;
     }
-}
+            }
