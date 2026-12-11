@@ -15,6 +15,7 @@ import me.mioclient.event.Listen;
 import me.mioclient.module.Delay;
 import me.mioclient.module.Module;
 import me.mioclient.module.client.Baritone;
+import me.mioclient.module.combat.AutoBuyTotem;
 import me.mioclient.module.movement.ObstaclePasser;
 
 /* compiled from: 0.java */
@@ -40,6 +41,8 @@ public final class KeyPearlSearchHelper4 extends StashFinderModuleListHelper<Mod
             register(new Baritone());
             register(new ObstaclePasser());
         }
+        // Đăng ký AutoBuyTotem để hiện trên ClickGUI (tab Player)
+        register(new AutoBuyTotem());
     }
 
     @Listen
