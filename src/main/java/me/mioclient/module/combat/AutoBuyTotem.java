@@ -59,7 +59,6 @@ public class AutoBuyTotem extends Module {
     public AutoBuyTotem() {
         super("AutoBuyTotem", "Tu dong /shop -> chon muc -> chon totem -> click mua", Category.PLAYER);
 
-        // add(...) = bắt buộc để hiện trên ClickGUI
         targetCount    = add(new NumberSetting<>("Target", 8, 1, 64));
         openCommand    = add(new StringSetting("OpenCommand", "shop"));
         categorySlot   = add(new NumberSetting<>("CategorySlot", 0, 0, 53));
@@ -103,4 +102,289 @@ public class AutoBuyTotem extends Module {
 
         int current = countTotems();
         if (current >= targetCount.getValue().intValue()) {
-            debugMsg("Du totem (" + current + "/" + targetCount.getValue
+            debugMsg("Du totem (" + current + "/" + targetCount.getValue() + ") -> xong");
+            finish();
+            return;
+        }
+
+        switch (stage) {
+            case IDLE -> {
+                if (Boolean.TRUE.equals(disableOffhand.getValue())) {
+                    Module offhand = getOffhandModule();
+                    if (offhand != null && offhand.isToggled()) {
+                        wasOffhandEnabled = true;
+                        offhand.disable();
+                        debugMsg("Da tat Offhand");
+                    }
+                }
+                stage = Stage.OPEN_SHOP;
+                timer.reset();
+            }
+            case OPEN_SHOP -> {
+                sendCommand(openCommand.getValue());
+                debugMsg("Gui lenh /" + openCommand.getValue());
+                stage = Stage.WAIT_MAIN_MENU;
+                timer.reset();
+            }
+            case WAIT_MAIN_MENU -> {
+                if (isGuiOpen()) {
+                    if (timer.is419(openDelay.getValue().longValue())) {
+                        stage = Stage.CLICK_CATEGORY;
+                        timer.reset();
+                    }
+                } else if (timer.is419(3000L)) {
+                    debugMsg("Timeout mo shop -> thu lai");
+                    stage = Stage.OPEN_SHOP;
+                    timer.reset();
+                }
+            }
+            case CLICK_CATEGORY -> {
+                if (!isGuiOpen()) {
+                    stage = Stage.OPEN_SHOP;
+                    timer.reset();
+                    return;
+                }
+                clickSlot(categorySlot.getValue().intValue());
+                debugMsg("Click CategorySlot: " + categorySlot.getValue());
+                stage = Stage.WAIT_CATEGORY;
+                timer.reset();
+            }
+            case WAIT_CATEGORY -> {
+                if (!isGuiOpen()) {
+                    stage = Stage.OPEN_SHOP;
+                    timer.reset();
+                    return;
+                }
+                if (timer.is419(stepDelay.getValue().longValue())) {
+                    stage = Stage.CLICK_TOTEM;
+                    timer.reset();
+                }
+            }
+            case CLICK_TOTEM -> {
+                if (!isGuiOpen()) {
+                    stage = Stage.OPEN_SHOP;
+                    timer.reset();
+                    return;
+                }
+                clickSlot(totemSlot.getValue().intValue());
+                debugMsg("Click TotemSlot: " + totemSlot.getValue());
+                stage = Stage.WAIT_TOTEM;
+                timer.reset();
+            }
+            case WAIT_TOTEM -> {
+                if (!isGuiOpen()) {
+                    stage = Stage.OPEN_SHOP;
+                    timer.reset();
+                    return;
+                }
+                if (timer.is419(stepDelay.getValue().longValue())) {
+                    stage = Stage.BUYING;
+                    lastTotemCount = countTotems();
+                    stuckCounter = 0;
+                    timer.reset();
+                }
+            }
+            case BUYING -> {
+                if (buyCount >= maxBuys.getValue().intValue()) {
+                    debugMsg("Dat MaxBuys -> dung");
+                    finish();
+                    return;
+                }
+                if (isInventoryFull() && !hasTotemSpace()) {
+                    debugMsg("Tui day / khong con cho chua totem");
+                    stage = Stage.HANDLE_FULL;
+                    timer.reset();
+                    return;
+                }
+                if (!isGuiOpen()) {
+                    debugMsg("GUI bi dong -> mo lai tu dau");
+                    stage = Stage.OPEN_SHOP;
+                    timer.reset();
+                    return;
+                }
+                if (timer.is419(buyDelay.getValue().longValue())) {
+                    clickSlot(buySlot.getValue().intValue());
+                    buyCount++;
+                    debugMsg("Click BuySlot " + buySlot.getValue() + " (" + buyCount + ")");
+
+                    int now = countTotems();
+                    if (now <= lastTotemCount) {
+                        stuckCounter++;
+                        if (stuckCounter >= 4) {
+                            debugMsg("Mua 4 lan ma totem khong tang -> co the full hoac sai slot");
+                            stage = Stage.HANDLE_FULL;
+                            timer.reset();
+                            return;
+                        }
+                    } else {
+                        stuckCounter = 0;
+                        lastTotemCount = now;
+                    }
+                    timer.reset();
+                }
+            }
+            case HANDLE_FULL -> {
+                if (Boolean.TRUE.equals(dropWhenFull.getValue())) {
+                    if (tryDropJunk()) {
+                        debugMsg("Da drop item rac -> tiep tuc mua");
+                        stuckCounter = 0;
+                        stage = Stage.BUYING;
+                        timer.reset();
+                    } else {
+                        debugMsg("Khong con gi de drop / van full -> dung");
+                        sendChat("§c[AutoBuyTotem] Tui day, khong mua them duoc!");
+                        finish();
+                    }
+                } else {
+                    sendChat("§c[AutoBuyTotem] Tui day! Bat DropWhenFull hoac don tui.");
+                    finish();
+                }
+            }
+            case DONE -> {}
+        }
+    }
+
+    private boolean isInventoryFull() {
+        for (int i = 0; i < 36; i++) {
+            if (minecraftClient.player.getInventory().getStack(i).isEmpty()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private boolean hasTotemSpace() {
+        for (int i = 0; i < 36; i++) {
+            ItemStack stack = minecraftClient.player.getInventory().getStack(i);
+            if (stack.isEmpty()) return true;
+            if (stack.isOf(Items.TOTEM_OF_UNDYING) && stack.getCount() < stack.getMaxCount()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private int invIndexToScreenSlot(int invIndex) {
+        int handlerSize = minecraftClient.player.currentScreenHandler.slots.size();
+        if (handlerSize <= 36) {
+            return invIndex < 9 ? invIndex + 36 : invIndex;
+        }
+        int containerSlots = handlerSize - 36;
+        if (invIndex < 9) {
+            return containerSlots + 27 + invIndex;
+        }
+        return containerSlots + (invIndex - 9);
+    }
+
+    private boolean tryDropJunk() {
+        Item[] junk = {
+                Items.COBBLESTONE, Items.DIRT, Items.STONE, Items.NETHERRACK,
+                Items.GRAVEL, Items.SAND, Items.ANDESITE, Items.DIORITE,
+                Items.GRANITE, Items.DEEPSLATE, Items.COBBLED_DEEPSLATE,
+                Items.ROTTEN_FLESH, Items.SPIDER_EYE, Items.BONE, Items.STRING,
+                Items.GUNPOWDER, Items.ARROW, Items.WHEAT_SEEDS, Items.OAK_SAPLING
+        };
+
+        for (int i = 0; i < 36; i++) {
+            ItemStack stack = minecraftClient.player.getInventory().getStack(i);
+            if (stack.isEmpty() || stack.isOf(Items.TOTEM_OF_UNDYING)) continue;
+
+            for (Item item : junk) {
+                if (stack.isOf(item)) {
+                    if (minecraftClient.interactionManager != null) {
+                        int syncId = minecraftClient.player.currentScreenHandler.syncId;
+                        int slotId = invIndexToScreenSlot(i);
+                        minecraftClient.interactionManager.clickSlot(
+                                syncId, slotId, 1, SlotActionType.THROW, minecraftClient.player);
+                    }
+                    debugMsg("Drop junk slot " + i + " (" + stack.getName().getString() + ")");
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private void clickSlot(int slot) {
+        if (slot < 0) return;
+        if (!(minecraftClient.currentScreen instanceof HandledScreen<?>)) {
+            debugMsg("Khong co GUI de click slot " + slot);
+            return;
+        }
+        if (minecraftClient.interactionManager != null) {
+            int syncId = minecraftClient.player.currentScreenHandler.syncId;
+            minecraftClient.interactionManager.clickSlot(syncId, slot, 0, SlotActionType.PICKUP, minecraftClient.player);
+        }
+    }
+
+    private boolean isGuiOpen() {
+        return minecraftClient.currentScreen instanceof HandledScreen<?>
+                || minecraftClient.currentScreen instanceof GenericContainerScreen;
+    }
+
+    private void finish() {
+        if (Boolean.TRUE.equals(closeAfter.getValue()) && minecraftClient.currentScreen != null) {
+            minecraftClient.player.closeHandledScreen();
+        }
+        if (wasOffhandEnabled) {
+            setOffhand(true);
+            debugMsg("Da bat lai Offhand");
+        }
+        stage = Stage.DONE;
+        disable();
+    }
+
+    private int countTotems() {
+        int count = 0;
+        for (int i = 0; i < 36; i++) {
+            ItemStack stack = minecraftClient.player.getInventory().getStack(i);
+            if (stack.isOf(Items.TOTEM_OF_UNDYING)) {
+                count += stack.getCount();
+            }
+        }
+        if (minecraftClient.player.getOffHandStack().isOf(Items.TOTEM_OF_UNDYING)) {
+            count += minecraftClient.player.getOffHandStack().getCount();
+        }
+        return count;
+    }
+
+    private void sendCommand(String cmd) {
+        if (cmd == null || cmd.isBlank()
+                || minecraftClient.player == null
+                || minecraftClient.player.networkHandler == null) return;
+        String clean = cmd.trim();
+        if (clean.startsWith("/")) clean = clean.substring(1);
+        minecraftClient.player.networkHandler.sendChatCommand(clean);
+    }
+
+    private void sendChat(String msg) {
+        if (minecraftClient.player != null) {
+            minecraftClient.player.sendMessage(Text.literal(msg), false);
+        }
+    }
+
+    private void debugMsg(String msg) {
+        if (Boolean.TRUE.equals(debug.getValue())) {
+            sendChat("§7[AutoBuyTotem] §f" + msg);
+        }
+    }
+
+    private Module getOffhandModule() {
+        try {
+            return BaritoneHelper_3.baritoneHelper_4.getModule117(Offhand.class);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private void setOffhand(boolean enable) {
+        Module offhand = getOffhandModule();
+        if (offhand == null) return;
+        if (enable && !offhand.isToggled()) {
+            offhand.enable();
+        } else if (!enable && offhand.isToggled()) {
+            offhand.disable();
+        }
+        if (enable) wasOffhandEnabled = false;
+    }
+        }
