@@ -47,7 +47,8 @@ public class MixinClientPlayNetworkHandler {
     }
 
     // AutoBuyTotem "HideShop": keep the server's shop container open for clicking, but never draw a screen.
-    @Inject(method = {"onOpenScreen"}, at = {@At(value = "INVOKE", target = "Lnet/minecraft/network/NetworkThreadUtils;forceMainThread(Lnet/minecraft/network/packet/Packet;Lnet/minecraft/network/listener/PacketListener;Lnet/minecraft/util/thread/ThreadExecutor;)V", shift = At.Shift.AFTER)}, cancellable = true)
+    // "method_17587" is the intermediary name of onOpenScreen (the refmap has no entry for it).
+    @Inject(method = {"method_17587"}, at = {@At(value = "INVOKE", target = "Lnet/minecraft/network/NetworkThreadUtils;forceMainThread(Lnet/minecraft/network/packet/Packet;Lnet/minecraft/network/listener/PacketListener;Lnet/minecraft/util/thread/ThreadExecutor;)V", shift = At.Shift.AFTER)}, cancellable = true)
     private void onOpenScreenHideShop(OpenScreenS2CPacket openScreenS2CPacket, CallbackInfo callbackInfo) {
         if (autoBuyTotem == null || !autoBuyTotem.shouldHideShop()) {
             return;
