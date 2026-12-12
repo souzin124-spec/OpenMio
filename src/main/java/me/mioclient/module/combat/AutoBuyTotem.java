@@ -11,6 +11,7 @@ import me.mioclient.event.Listen;
 import me.mioclient.event.TickEvent;
 import me.mioclient.feature.Stopwatch;
 import me.mioclient.module.Module;
+import net.minecraft.client.option.KeyBinding;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
@@ -39,7 +40,7 @@ public class AutoBuyTotem extends Module {
     private boolean wasOffhandEnabled = false;
     private int buyCount = 0;
     private int lastTotemCount = 0;
-    private int stuckCounter = 0;
+    private long lastProgressTime = 0L;
 
     private enum Stage {
         IDLE,
@@ -82,7 +83,7 @@ public class AutoBuyTotem extends Module {
     public void onEnable() {
         stage = Stage.IDLE;
         buyCount = 0;
-        stuckCounter = 0;
+        lastProgressTime = System.currentTimeMillis();
         lastTotemCount = countTotems();
         wasOffhandEnabled = false;
         timer.reset();
@@ -110,6 +111,11 @@ public class AutoBuyTotem extends Module {
     @Listen
     public void onTick(TickEvent event) {
         if (is1469()) return;
+
+        // A real GUI blocks movement; keep the player still while the shop is hidden.
+        if (shouldHideShop() && isGuiOpen() && minecraftClient.currentScreen == null) {
+            KeyBinding.unpressAll();
+        }
 
         int current = countTotems();
         if (current >= targetCount.getValue().intValue()) {
@@ -191,7 +197,7 @@ public class AutoBuyTotem extends Module {
                 if (timer.is419(stepDelay.getValue().longValue())) {
                     stage = Stage.BUYING;
                     lastTotemCount = countTotems();
-                    stuckCounter = 0;
+                    lastProgressTime = System.currentTimeMillis();
                     timer.reset();
                 }
             }
@@ -214,19 +220,15 @@ public class AutoBuyTotem extends Module {
                     return;
                 }
                 if (timer.is419(buyDelay.getValue().longValue())) {
-                    // Judge the previous click(s) now that the server has had time to answer.
-                    if (buyCount > 0) {
-                        if (current <= lastTotemCount) {
-                            stuckCounter++;
-                            if (stuckCounter >= 4) {
-                                debugMsg("Mua nhieu lan ma totem khong tang -> co the full hoac sai slot");
-                                stage = Stage.HANDLE_FULL;
-                                timer.reset();
-                                return;
-                            }
-                        } else {
-                            stuckCounter = 0;
-                        }
+                    // Judge progress by time, not click count: the server needs time to answer.
+                    long now = System.currentTimeMillis();
+                    if (current > lastTotemCount) {
+                        lastProgressTime = now;
+                    } else if (buyCount > 0 && now - lastProgressTime > 3000L) {
+                        debugMsg("3 giay khong co totem moi -> co the full hoac sai slot");
+                        stage = Stage.HANDLE_FULL;
+                        timer.reset();
+                        return;
                     }
                     lastTotemCount = current;
 
@@ -244,7 +246,7 @@ public class AutoBuyTotem extends Module {
                 if (Boolean.TRUE.equals(dropWhenFull.getValue())) {
                     if (tryDropJunk()) {
                         debugMsg("Da drop item rac -> tiep tuc mua");
-                        stuckCounter = 0;
+                        lastProgressTime = System.currentTimeMillis();
                         stage = Stage.BUYING;
                         timer.reset();
                     } else {
@@ -328,8 +330,13 @@ public class AutoBuyTotem extends Module {
             debugMsg("Khong co GUI de click slot " + slot);
             return;
         }
+        var handler = minecraftClient.player.currentScreenHandler;
+        String what = slot < handler.slots.size()
+                ? handler.slots.get(slot).getStack().getName().getString()
+                : "OUT OF RANGE";
+        debugMsg("Slot " + slot + " = " + what + " | syncId=" + handler.syncId + " size=" + handler.slots.size());
         if (minecraftClient.interactionManager != null) {
-            int syncId = minecraftClient.player.currentScreenHandler.syncId;
+            int syncId = handler.syncId;
             minecraftClient.interactionManager.clickSlot(syncId, slot, 0, SlotActionType.PICKUP, minecraftClient.player);
         }
     }
@@ -411,4 +418,4 @@ public class AutoBuyTotem extends Module {
         }
         if (enable) wasOffhandEnabled = false;
     }
-        }
+                                                } 
