@@ -11,8 +11,6 @@ import me.mioclient.event.Listen;
 import me.mioclient.event.TickEvent;
 import me.mioclient.feature.Stopwatch;
 import me.mioclient.module.Module;
-import net.minecraft.client.gui.screen.ingame.GenericContainerScreen;
-import net.minecraft.client.gui.screen.ingame.HandledScreen;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
@@ -33,7 +31,9 @@ public class AutoBuyTotem extends Module {
     public Setting<Boolean> disableOffhand;
     public Setting<Boolean> closeAfter;
     public Setting<Boolean> dropWhenFull;
-    public Setting<Boolean> debug;
+    public Setting<Integer> clicksPerTick;
+    public Setting<Boolean> hideShop;
+    public Setting<Boolean> notify;
 
     private final Stopwatch timer = new Stopwatch();
     private boolean wasOffhandEnabled = false;
@@ -64,14 +64,16 @@ public class AutoBuyTotem extends Module {
         categorySlot   = add(new NumberSetting<>("CategorySlot", 0, 0, 53));
         totemSlot      = add(new NumberSetting<>("TotemSlot", 0, 0, 53));
         buySlot        = add(new NumberSetting<>("BuySlot", 0, 0, 53));
-        openDelay      = add(new NumberSetting<>("OpenDelay", 600, 200, 3000));
-        stepDelay      = add(new NumberSetting<>("StepDelay", 500, 150, 2000));
-        buyDelay       = add(new NumberSetting<>("BuyDelay", 700, 200, 2000));
+        openDelay      = add(new NumberSetting<>("OpenDelay", 250, 0, 3000));
+        stepDelay      = add(new NumberSetting<>("StepDelay", 150, 0, 2000));
+        buyDelay       = add(new NumberSetting<>("BuyDelay", 100, 0, 2000));
+        clicksPerTick  = add(new NumberSetting<>("ClicksPerTick", 1, 1, 5));
         maxBuys        = add(new NumberSetting<>("MaxBuys", 30, 1, 64));
         disableOffhand = add(new BooleanSetting("DisableOffhand", true));
         closeAfter     = add(new BooleanSetting("CloseAfter", true));
         dropWhenFull   = add(new BooleanSetting("DropWhenFull", true));
-        debug          = add(new BooleanSetting("Debug", true));
+        hideShop       = add(new BooleanSetting("HideShop", true));
+        notify         = add(new BooleanSetting("Notify", false));
 
         PhaseESPHelper.do1351(this);
     }
@@ -87,11 +89,20 @@ public class AutoBuyTotem extends Module {
         debugMsg("Module bat - Target: " + targetCount.getValue());
     }
 
+    /** Read by MixinClientPlayNetworkHandler: true while the shop screen should not be shown. */
+    public boolean shouldHideShop() {
+        return isToggled()
+                && Boolean.TRUE.equals(hideShop.getValue())
+                && stage != Stage.IDLE
+                && stage != Stage.DONE;
+    }
+
     @Override
     public void onDisable() {
         if (wasOffhandEnabled) {
             setOffhand(true);
         }
+        closeHiddenShop();
         stage = Stage.IDLE;
         debugMsg("Module tat");
     }
@@ -203,23 +214,29 @@ public class AutoBuyTotem extends Module {
                     return;
                 }
                 if (timer.is419(buyDelay.getValue().longValue())) {
-                    clickSlot(buySlot.getValue().intValue());
-                    buyCount++;
-                    debugMsg("Click BuySlot " + buySlot.getValue() + " (" + buyCount + ")");
-
-                    int now = countTotems();
-                    if (now <= lastTotemCount) {
-                        stuckCounter++;
-                        if (stuckCounter >= 4) {
-                            debugMsg("Mua 4 lan ma totem khong tang -> co the full hoac sai slot");
-                            stage = Stage.HANDLE_FULL;
-                            timer.reset();
-                            return;
+                    // Judge the previous click(s) now that the server has had time to answer.
+                    if (buyCount > 0) {
+                        if (current <= lastTotemCount) {
+                            stuckCounter++;
+                            if (stuckCounter >= 4) {
+                                debugMsg("Mua nhieu lan ma totem khong tang -> co the full hoac sai slot");
+                                stage = Stage.HANDLE_FULL;
+                                timer.reset();
+                                return;
+                            }
+                        } else {
+                            stuckCounter = 0;
                         }
-                    } else {
-                        stuckCounter = 0;
-                        lastTotemCount = now;
                     }
+                    lastTotemCount = current;
+
+                    int clicks = Math.min(clicksPerTick.getValue().intValue(),
+                            maxBuys.getValue().intValue() - buyCount);
+                    for (int i = 0; i < clicks; i++) {
+                        clickSlot(buySlot.getValue().intValue());
+                        buyCount++;
+                    }
+                    debugMsg("Click BuySlot " + buySlot.getValue() + " (" + buyCount + ")");
                     timer.reset();
                 }
             }
@@ -307,7 +324,7 @@ public class AutoBuyTotem extends Module {
 
     private void clickSlot(int slot) {
         if (slot < 0) return;
-        if (!(minecraftClient.currentScreen instanceof HandledScreen<?>)) {
+        if (!isGuiOpen()) {
             debugMsg("Khong co GUI de click slot " + slot);
             return;
         }
@@ -317,13 +334,22 @@ public class AutoBuyTotem extends Module {
         }
     }
 
+    /** True when a container (shop) is open, whether or not a screen is actually drawn. */
     private boolean isGuiOpen() {
-        return minecraftClient.currentScreen instanceof HandledScreen<?>
-                || minecraftClient.currentScreen instanceof GenericContainerScreen;
+        return minecraftClient.player != null
+                && minecraftClient.player.currentScreenHandler != minecraftClient.player.playerScreenHandler;
+    }
+
+    private void closeHiddenShop() {
+        if (minecraftClient.player != null && minecraftClient.currentScreen == null && isGuiOpen()) {
+            minecraftClient.player.closeHandledScreen();
+        }
     }
 
     private void finish() {
-        if (Boolean.TRUE.equals(closeAfter.getValue()) && minecraftClient.currentScreen != null) {
+        // A hidden shop has no screen to dismiss, so it must always be closed explicitly.
+        boolean hidden = minecraftClient.currentScreen == null;
+        if ((Boolean.TRUE.equals(closeAfter.getValue()) || hidden) && isGuiOpen()) {
             minecraftClient.player.closeHandledScreen();
         }
         if (wasOffhandEnabled) {
@@ -358,15 +384,13 @@ public class AutoBuyTotem extends Module {
     }
 
     private void sendChat(String msg) {
-        if (minecraftClient.player != null) {
+        if (Boolean.TRUE.equals(notify.getValue()) && minecraftClient.player != null) {
             minecraftClient.player.sendMessage(Text.literal(msg), false);
         }
     }
 
     private void debugMsg(String msg) {
-        if (Boolean.TRUE.equals(debug.getValue())) {
-            sendChat("§7[AutoBuyTotem] §f" + msg);
-        }
+        sendChat("§7[AutoBuyTotem] §f" + msg);
     }
 
     private Module getOffhandModule() {
