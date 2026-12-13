@@ -14,6 +14,7 @@ import me.mioclient.event.SetScreenHookPreEvent;
 import me.mioclient.feature.ConfirmGameClose;
 import me.mioclient.module.client.UI;
 import me.mioclient.module.combat.Arrows;
+import me.mioclient.module.combat.AutoBuyTotem;
 import me.mioclient.module.combat.AutoClicker;
 import me.mioclient.module.combat.AutoCrystal;
 import me.mioclient.module.combat.NoHitDelay;
@@ -23,6 +24,7 @@ import me.mioclient.module.misc.UnfocusedFPS;
 import me.mioclient.module.player.AutoEat;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.screen.Screen;
+import net.minecraft.client.gui.screen.ingame.HandledScreen;
 import net.minecraft.client.network.ClientPlayerInteractionManager;
 import net.minecraft.client.option.GameOptions;
 import net.minecraft.client.util.Window;
@@ -37,9 +39,7 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/* compiled from: 0.java */
 @Mixin({MinecraftClient.class})
-/* loaded from: mio-yarn.jar:me/mioclient/mixin/MixinMinecraft.class */
 public class MixinMinecraft {
 
     @Unique
@@ -62,6 +62,7 @@ public class MixinMinecraft {
     @Shadow
     @Final
     private Window field_1704;
+
     private static UI clickgui = (UI) BaritoneHelper_3.baritoneHelper_4.getModule117(UI.class);
     private static MultiTask multitask = (MultiTask) BaritoneHelper_3.baritoneHelper_4.getModule117(MultiTask.class);
     private static AutoEat autoeat = (AutoEat) BaritoneHelper_3.baritoneHelper_4.getModule117(AutoEat.class);
@@ -72,6 +73,15 @@ public class MixinMinecraft {
     private static final Arrows arrows = (Arrows) BaritoneHelper_3.baritoneHelper_4.getModule117(Arrows.class);
     private static final AutoCrystal autocrystal = (AutoCrystal) BaritoneHelper_3.baritoneHelper_4.getModule117(AutoCrystal.class);
     private static boolean saved = false;
+
+    @Unique
+    private static AutoBuyTotem mio$getAutoBuyTotem() {
+        try {
+            return BaritoneHelper_3.baritoneHelper_4.getModule117(AutoBuyTotem.class);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
 
     @Inject(method = {"doAttack()Z"}, at = {@At("HEAD")})
     public void doAttackHook(CallbackInfoReturnable<Boolean> callbackInfoReturnable) {
@@ -107,6 +117,15 @@ public class MixinMinecraft {
 
     @Inject(method = {"setScreen"}, at = {@At("HEAD")}, cancellable = true)
     private void setScreenHookPre(Screen screen, CallbackInfo callbackInfo) {
+        // HideShop: chặn mở HandledScreen (shop/rương) khi AutoBuyTotem đang ẩn UI
+        if (screen instanceof HandledScreen<?>) {
+            AutoBuyTotem mod = mio$getAutoBuyTotem();
+            if (mod != null && mod.shouldHideShop()) {
+                callbackInfo.cancel();
+                return;
+            }
+        }
+
         this.mio$lastScreen = this.field_1755;
         SetScreenHookPreEvent setScreenHookPreEvent = new SetScreenHookPreEvent(this.mio$lastScreen, screen);
         SearchHelper_4.baritoneHelper.getObject1794(setScreenHookPreEvent);
@@ -198,4 +217,4 @@ public class MixinMinecraft {
         }
         return z;
     }
-}
+    }
