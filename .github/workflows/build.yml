@@ -16,11 +16,20 @@ jobs:
           distribution: temurin
           java-version: "21"
 
+      - name: Set up Gradle (caches downloads)
+        uses: gradle/actions/setup-gradle@v4
+
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Build with Gradle
-        run: ./gradlew build --no-daemon
+      - name: Build with Gradle (retry on network errors)
+        run: |
+          for i in 1 2 3 4; do
+            ./gradlew build --no-daemon && exit 0
+            echo "Build failed (attempt $i), waiting before retry..."
+            sleep $((i * 30))
+          done
+          exit 1
 
       - name: Upload mod JAR
         uses: actions/upload-artifact@v5
