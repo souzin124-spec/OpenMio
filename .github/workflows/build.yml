@@ -2,9 +2,6 @@ name: Build Fabric Mod
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - "**"
 
 jobs:
   build:
