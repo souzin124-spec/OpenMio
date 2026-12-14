@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Set;
 import me.mioclient.AutoSignSearchHelper4;
 import me.mioclient.BaritoneHelper_3;
+import me.mioclient.ContainerSync;
 import me.mioclient.EntityControlSearchHelper4;
 import me.mioclient.EntityListObjectSetting;
 import me.mioclient.FireworksHelper;
@@ -129,6 +130,10 @@ public class Offhand extends Module {
     /** Đang mở UI lạ (shop, rương, shulker...) hoặc không còn player inventory. */
     private boolean isForeignContainerOpen() {
         if (minecraftClient.player == null) {
+            return true;
+        }
+        // AutoBuyTotem đang chạy: pause Offhand (không tắt module).
+        if (ContainerSync.shopPause) {
             return true;
         }
         if (minecraftClient.currentScreen instanceof GenericContainerScreen
@@ -403,4 +408,4 @@ public class Offhand extends Module {
     public static boolean is929() {
         return flag4 && offhand.isToggled();
     }
-                }
+}
