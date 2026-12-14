@@ -1,17 +1,8 @@
 package me.mioclient.module.combat;
 
-import com.google.gson.GsonBuilder;
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
-import java.io.File;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.util.Arrays;
-import java.util.Base64;
-import java.util.List;
-import me.mioclient.BaritoneHelper_3;
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import me.mioclient.BooleanSetting;
+import me.mioclient.ContainerSync;
 import me.mioclient.NumberSetting;
 import me.mioclient.PhaseESPHelper;
 import me.mioclient.StringSetting;
@@ -23,12 +14,12 @@ import me.mioclient.feature.Stopwatch;
 import me.mioclient.module.Module;
 import net.minecraft.client.gui.screen.ingame.HandledScreen;
 import net.minecraft.client.option.KeyBinding;
+import net.minecraft.network.packet.c2s.play.ClickSlotC2SPacket;
 import net.minecraft.network.packet.c2s.play.CloseHandledScreenC2SPacket;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.screen.slot.SlotActionType;
-import net.minecraft.text.ClickEvent;
 import net.minecraft.text.Text;
 
 public class AutoBuyTotem extends Module {
@@ -49,21 +40,14 @@ public class AutoBuyTotem extends Module {
     public Setting<Boolean> hideShop;
     public Setting<Boolean> notify;
 
-    // Config (save / load / share)
-    public Setting<String> configName;
-    public Setting<Boolean> saveConfig;
-    public Setting<Boolean> loadConfig;
-    public Setting<Boolean> exportCode;
-    public Setting<String> importCode;
-    private List<Setting<?>> controls;
+    public Setting<Boolean> predict;
 
-    private static final String CODE_PREFIX = "ABT1:";
+    private static final long MENU_TIMEOUT_MS = 2500L;
     private static final int MAX_OPEN_ATTEMPTS = 4;
     private static final int MAX_STALL_RETRIES = 2;
     private static final long RUN_TIMEOUT_MS = 60_000L;
 
     private final Stopwatch timer = new Stopwatch();
-    private boolean wasOffhandEnabled = false;
     private int buyCount = 0;
     private int lastTotemCount = 0;
     private long lastProgressTime = 0L;
@@ -71,6 +55,8 @@ public class AutoBuyTotem extends Module {
     private int openAttempts = 0;
     private int stallRetries = 0;
     private Object startPlayer = null;
+    private long waitSig = 0L;
+    private long lostSince = 0L;
 
     private enum Stage {
         IDLE,
@@ -92,9 +78,9 @@ public class AutoBuyTotem extends Module {
 
         targetCount    = add(new NumberSetting<>("Target", 8, 1, 64));
         openCommand    = add(new StringSetting("OpenCommand", "shop"));
-        categorySlot   = add(new NumberSetting<>("CategorySlot", 0, 0, 53));
-        totemSlot      = add(new NumberSetting<>("TotemSlot", 0, 0, 53));
-        buySlot        = add(new NumberSetting<>("BuySlot", 0, 0, 53));
+        categorySlot   = add(new NumberSetting<>("CategorySlot", -1, -1, 53)); // -1 = bo qua buoc chon muc
+        totemSlot      = add(new NumberSetting<>("TotemSlot", 13, -1, 53));
+        buySlot        = add(new NumberSetting<>("BuySlot", 24, 0, 53));
         openDelay      = add(new NumberSetting<>("OpenDelay", 250, 0, 3000));
         stepDelay      = add(new NumberSetting<>("StepDelay", 150, 0, 2000));
         buyDelay       = add(new NumberSetting<>("BuyDelay", 100, 0, 2000));
@@ -106,27 +92,7 @@ public class AutoBuyTotem extends Module {
         hideShop       = add(new BooleanSetting("HideShop", true));
         notify         = add(new BooleanSetting("Notify", false));
 
-        configName     = add(new StringSetting("ConfigName", "default"));
-        saveConfig     = add(new BooleanSetting("SaveConfig", false));
-        loadConfig     = add(new BooleanSetting("LoadConfig", false));
-        exportCode     = add(new BooleanSetting("ExportCode", false));
-        importCode     = add(new StringSetting("ImportCode", ""));
-        controls = Arrays.<Setting<?>>asList(configName, saveConfig, loadConfig, exportCode, importCode);
-
-        button(saveConfig, this::saveConfigFile);
-        button(loadConfig, this::loadConfigFile);
-        button(exportCode, this::exportShareCode);
-        importCode.do2339(() -> {
-            String code = importCode.getValue();
-            if (code == null || code.isBlank()) return;
-            try {
-                importShareCode(code.trim());
-            } catch (Throwable t) {
-                info("§cMa config khong hop le");
-            } finally {
-                importCode.do2333("");
-            }
-        });
+        predict        = add(new BooleanSetting("Predict", false));
 
         PhaseESPHelper.do1351(this);
     }
@@ -141,7 +107,7 @@ public class AutoBuyTotem extends Module {
         startPlayer = is1469() ? null : minecraftClient.player;
         lastProgressTime = System.currentTimeMillis();
         lastTotemCount = countTotems();
-        wasOffhandEnabled = false;
+        ContainerSync.shopPause = false;
         timer.reset();
         debugMsg("Da bat");
     }
@@ -156,9 +122,7 @@ public class AutoBuyTotem extends Module {
 
     @Override
     public void onDisable() {
-        if (wasOffhandEnabled) {
-            setOffhand(true);
-        }
+        ContainerSync.shopPause = false; // Offhand works again
         closeGhostHandler();
         stage = Stage.IDLE;
         debugMsg("Da tat");
@@ -179,6 +143,12 @@ public class AutoBuyTotem extends Module {
             return;
         }
 
+        // Popped a totem during the run: you are in danger, stop and let Offhand protect you.
+        if (stage != Stage.IDLE && stage != Stage.DONE && ContainerSync.lastSelfPopMs > runStart) {
+            fail("Vua bi no totem -> dung mua de tu bao ve");
+            return;
+        }
+
         if (shouldHideShop() && isGuiOpen() && minecraftClient.currentScreen == null) {
             KeyBinding.unpressAll();
         }
@@ -190,15 +160,27 @@ public class AutoBuyTotem extends Module {
             return;
         }
 
+        // Stages that need an open shop: tolerate the short gap while the server swaps menus.
+        boolean needsGui = stage == Stage.CLICK_CATEGORY || stage == Stage.WAIT_CATEGORY
+                || stage == Stage.CLICK_TOTEM || stage == Stage.WAIT_TOTEM || stage == Stage.BUYING;
+        if (needsGui) {
+            if (!isGuiOpen()) {
+                long t = System.currentTimeMillis();
+                if (lostSince == 0L) {
+                    lostSince = t;
+                } else if (t - lostSince > 700L) {
+                    lostSince = 0L;
+                    reopenShop("Shop bi dong");
+                }
+                return;
+            }
+            lostSince = 0L;
+        }
+
         switch (stage) {
             case IDLE -> {
-                if (Boolean.TRUE.equals(disableOffhand.getValue())) {
-                    Module offhand = getOffhandModule();
-                    if (offhand != null && offhand.isToggled()) {
-                        wasOffhandEnabled = true;
-                        offhand.disable();
-                    }
-                }
+                // Offhand is only paused (never switched off), so it can never stay disabled.
+                ContainerSync.shopPause = Boolean.TRUE.equals(disableOffhand.getValue());
                 stage = Stage.OPEN_SHOP;
                 timer.reset();
             }
@@ -209,48 +191,48 @@ public class AutoBuyTotem extends Module {
             }
             case WAIT_MAIN_MENU -> {
                 if (isGuiOpen()) {
-                    if (timer.is419(openDelay.getValue().longValue())) {
+                    // Wait until the server has actually filled the menu with items.
+                    if (containerLoaded() && timer.is419(openDelay.getValue().longValue())) {
                         stage = Stage.CLICK_CATEGORY;
                         timer.reset();
+                    } else if (timer.is419(4000L)) {
+                        reopenShop("Shop mo nhung khong co noi dung");
                     }
                 } else if (timer.is419(3000L)) {
                     reopenShop("Shop khong mo (kiem tra OpenCommand)");
                 }
             }
             case CLICK_CATEGORY -> {
-                if (!isGuiOpen()) {
-                    reopenShop("Shop bi dong");
-                    return;
-                }
+                waitSig = signature();
                 clickSlot(categorySlot.getValue().intValue());
                 stage = Stage.WAIT_CATEGORY;
                 timer.reset();
             }
             case WAIT_CATEGORY -> {
-                if (!isGuiOpen()) {
-                    reopenShop("Shop bi dong");
-                    return;
-                }
-                if (timer.is419(stepDelay.getValue().longValue())) {
+                // Wait for the NEXT menu to really show up (or the same menu to change), not a fixed time.
+                boolean skipped = categorySlot.getValue().intValue() < 0;
+                boolean changed = skipped || (signature() != waitSig && containerLoaded());
+                if (changed && timer.is419(stepDelay.getValue().longValue())) {
+                    stage = Stage.CLICK_TOTEM;
+                    timer.reset();
+                } else if (timer.is419(MENU_TIMEOUT_MS)) {
+                    debugMsg("Menu khong doi sau khi click muc -> thu tiep");
                     stage = Stage.CLICK_TOTEM;
                     timer.reset();
                 }
             }
             case CLICK_TOTEM -> {
-                if (!isGuiOpen()) {
-                    reopenShop("Shop bi dong");
-                    return;
-                }
+                waitSig = signature();
                 clickSlot(totemSlot.getValue().intValue());
                 stage = Stage.WAIT_TOTEM;
                 timer.reset();
             }
             case WAIT_TOTEM -> {
-                if (!isGuiOpen()) {
-                    reopenShop("Shop bi dong");
-                    return;
-                }
-                if (timer.is419(stepDelay.getValue().longValue())) {
+                boolean skipped = totemSlot.getValue().intValue() < 0;
+                boolean changed = skipped || (signature() != waitSig && containerLoaded());
+                boolean ready = (changed && timer.is419(stepDelay.getValue().longValue()))
+                        || timer.is419(MENU_TIMEOUT_MS);
+                if (ready) {
                     stage = Stage.BUYING;
                     lastTotemCount = countTotems();
                     lastProgressTime = System.currentTimeMillis();
@@ -265,10 +247,6 @@ public class AutoBuyTotem extends Module {
                 if (isInventoryFull() && !hasTotemSpace()) {
                     stage = Stage.HANDLE_FULL;
                     timer.reset();
-                    return;
-                }
-                if (!isGuiOpen()) {
-                    reopenShop("Shop bi dong");
                     return;
                 }
                 if (timer.is419(buyDelay.getValue().longValue())) {
@@ -363,12 +341,7 @@ public class AutoBuyTotem extends Module {
 
             for (Item item : junk) {
                 if (stack.isOf(item)) {
-                    if (minecraftClient.interactionManager != null) {
-                        int syncId = minecraftClient.player.currentScreenHandler.syncId;
-                        int slotId = invIndexToScreenSlot(i);
-                        minecraftClient.interactionManager.clickSlot(
-                                syncId, slotId, 1, SlotActionType.THROW, minecraftClient.player);
-                    }
+                    sendClick(invIndexToScreenSlot(i), 1, SlotActionType.THROW);
                     return true;
                 }
             }
@@ -379,11 +352,55 @@ public class AutoBuyTotem extends Module {
     private void clickSlot(int slot) {
         if (slot < 0) return;
         if (!isGuiOpen()) return;
-        if (minecraftClient.interactionManager != null) {
-            int syncId = minecraftClient.player.currentScreenHandler.syncId;
-            minecraftClient.interactionManager.clickSlot(
-                    syncId, slot, 0, SlotActionType.PICKUP, minecraftClient.player);
+        var handler = minecraftClient.player.currentScreenHandler;
+        String what = slot < handler.slots.size()
+                ? handler.slots.get(slot).getStack().getName().getString()
+                : "OUT OF RANGE";
+        debugMsg("Click slot " + slot + " = " + what);
+        sendClick(slot, 0, SlotActionType.PICKUP);
+    }
+
+    /**
+     * Sends the click WITHOUT predicting the result on the client. The inventory then only ever
+     * changes when the server says so, so no "ghost" items can appear that vanish on the next resync.
+     */
+    private void sendClick(int slot, int button, SlotActionType action) {
+        var player = minecraftClient.player;
+        if (player == null || player.networkHandler == null) return;
+        var handler = player.currentScreenHandler;
+        if (Boolean.TRUE.equals(predict.getValue()) && minecraftClient.interactionManager != null) {
+            minecraftClient.interactionManager.clickSlot(handler.syncId, slot, button, action, player);
+            return;
         }
+        player.networkHandler.sendPacket(new ClickSlotC2SPacket(
+                handler.syncId, handler.getRevision(), slot, button, action,
+                ItemStack.EMPTY, new Int2ObjectOpenHashMap<>()));
+    }
+
+    /** True once the open container has at least one item in its own (non-player) slots. */
+    private boolean containerLoaded() {
+        var player = minecraftClient.player;
+        if (player == null) return false;
+        var handler = player.currentScreenHandler;
+        int n = handler.slots.size() - 36;
+        for (int i = 0; i < n; i++) {
+            if (!handler.slots.get(i).getStack().isEmpty()) return true;
+        }
+        return false;
+    }
+
+    /** Cheap fingerprint of the open menu (window id + container contents). */
+    private long signature() {
+        var player = minecraftClient.player;
+        if (player == null) return 0L;
+        var handler = player.currentScreenHandler;
+        int n = Math.max(0, handler.slots.size() - 36);
+        long h = handler.syncId * 31L + n;
+        for (int i = 0; i < n; i++) {
+            ItemStack st = handler.slots.get(i).getStack();
+            h = h * 31L + (st.isEmpty() ? 0 : st.getItem().hashCode() * 7L + st.getCount());
+        }
+        return h;
     }
 
     /** True khi container shop đang mở (kể cả khi UI bị ẩn). */
@@ -433,9 +450,6 @@ public class AutoBuyTotem extends Module {
         } else if (Boolean.TRUE.equals(closeAfter.getValue()) && isGuiOpen()) {
             minecraftClient.player.closeHandledScreen();
         }
-        if (wasOffhandEnabled) {
-            setOffhand(true);
-        }
         stage = Stage.DONE;
         disable();
     }
@@ -474,169 +488,10 @@ public class AutoBuyTotem extends Module {
         sendChat("§7[AutoBuyTotem] §f" + msg);
     }
 
-    /** Message that is always shown (results of config actions, why the module stopped). */
+    /** Message that is always shown (why the module stopped). */
     private void info(String msg) {
         if (minecraftClient.player != null) {
             minecraftClient.player.sendMessage(Text.literal("§b[AutoBuyTotem] §f" + msg), false);
         }
     }
-
-    // ------------------------------------------------------------------ config
-
-    /** Turns a boolean setting into a button: runs the action once, then switches itself back off. */
-    private void button(Setting<Boolean> setting, Runnable action) {
-        setting.do2339(() -> {
-            if (!Boolean.TRUE.equals(setting.getValue())) return;
-            try {
-                action.run();
-            } catch (Throwable t) {
-                info("§cLoi config: " + t.getMessage());
-            } finally {
-                setting.do2333(false);
-            }
-        });
-    }
-
-    private boolean isControl(Setting<?> setting) {
-        return controls.contains(setting);
-    }
-
-    private JsonObject collectSettings() {
-        JsonObject out = new JsonObject();
-        for (Setting<?> setting : getRegistry()) {
-            if (isControl(setting)) continue;
-            try {
-                out.add(setting.getConfigName(), setting.toJson());
-            } catch (Throwable ignored) {
-            }
         }
-        return out;
-    }
-
-    private int applySettings(JsonObject in) {
-        int applied = 0;
-        for (Setting<?> setting : getRegistry()) {
-            if (isControl(setting)) continue;
-            JsonElement value = in.get(setting.getConfigName());
-            if (value == null || value.isJsonNull()) continue;
-            try {
-                setting.fromJson(value);
-                applied++;
-            } catch (Throwable ignored) {
-            }
-        }
-        return applied;
-    }
-
-    private File configDir() {
-        File dir = new File(minecraftClient.runDirectory, "mio" + File.separator + "autobuytotem");
-        dir.mkdirs();
-        return dir;
-    }
-
-    /** Valid name or null. Letters, digits, - and _ only (it becomes a file name). */
-    private String cleanConfigName() {
-        String name = configName.getValue() == null ? "" : configName.getValue().trim();
-        return name.matches("[A-Za-z0-9_-]{1,32}") ? name : null;
-    }
-
-    private String availableConfigs() {
-        File[] files = configDir().listFiles((dir, n) -> n.endsWith(".json"));
-        if (files == null || files.length == 0) return "(chua co config nao)";
-        StringBuilder sb = new StringBuilder();
-        for (File f : files) {
-            if (sb.length() > 0) sb.append(", ");
-            sb.append(f.getName(), 0, f.getName().length() - 5);
-        }
-        return sb.toString();
-    }
-
-    private void saveConfigFile() {
-        String name = cleanConfigName();
-        if (name == null) {
-            info("§cTen config chi gom chu, so, - va _ (toi da 32 ky tu)");
-            return;
-        }
-        try {
-            String json = new GsonBuilder().setPrettyPrinting().create().toJson(collectSettings());
-            Files.writeString(new File(configDir(), name + ".json").toPath(), json, StandardCharsets.UTF_8);
-            info("Da luu config §a" + name);
-        } catch (Exception e) {
-            info("§cKhong luu duoc: " + e.getMessage());
-        }
-    }
-
-    private void loadConfigFile() {
-        String name = cleanConfigName();
-        if (name == null) {
-            info("§cTen config khong hop le. Co san: " + availableConfigs());
-            return;
-        }
-        File file = new File(configDir(), name + ".json");
-        if (!file.isFile()) {
-            info("§cKhong co config '" + name + "'. Co san: " + availableConfigs());
-            return;
-        }
-        try {
-            JsonElement root = JsonParser.parseString(Files.readString(file.toPath(), StandardCharsets.UTF_8));
-            int n = applySettings(root.getAsJsonObject());
-            info("Da nap config §a" + name + "§f (" + n + " muc). Lenh mo shop: §e/" + openCommand.getValue());
-        } catch (Exception e) {
-            info("§cConfig loi: " + e.getMessage());
-        }
-    }
-
-    private void exportShareCode() {
-        String json = collectSettings().toString();
-        String code = CODE_PREFIX + Base64.getUrlEncoder().withoutPadding()
-                .encodeToString(json.getBytes(StandardCharsets.UTF_8));
-        try {
-            minecraftClient.keyboard.setClipboard(code);
-        } catch (Throwable ignored) {
-        }
-        try {
-            Files.writeString(new File(configDir(), "last_code.txt").toPath(), code, StandardCharsets.UTF_8);
-        } catch (Exception ignored) {
-        }
-        info("Ma chia se (da copy vao clipboard, cung luu o mio/autobuytotem/last_code.txt):");
-        if (minecraftClient.player != null) {
-            minecraftClient.player.sendMessage(Text.literal("§e" + code).styled(
-                    st -> st.withClickEvent(new ClickEvent(ClickEvent.Action.COPY_TO_CLIPBOARD, code))), false);
-        }
-        info("§7(bam vao ma de copy)");
-    }
-
-    private void importShareCode(String code) {
-        String json;
-        if (code.startsWith(CODE_PREFIX)) {
-            json = new String(Base64.getUrlDecoder().decode(code.substring(CODE_PREFIX.length()).trim()),
-                    StandardCharsets.UTF_8);
-        } else if (code.startsWith("{")) {
-            json = code;
-        } else {
-            throw new IllegalArgumentException("sai dinh dang");
-        }
-        int n = applySettings(JsonParser.parseString(json).getAsJsonObject());
-        info("Da nhap config (" + n + " muc).");
-        info("§eKiem tra lenh mo shop truoc khi bat: §f/" + openCommand.getValue());
-    }
-
-    private Module getOffhandModule() {
-        try {
-            return BaritoneHelper_3.baritoneHelper_4.getModule117(Offhand.class);
-        } catch (Exception e) {
-            return null;
-        }
-    }
-
-    private void setOffhand(boolean enable) {
-        Module offhand = getOffhandModule();
-        if (offhand == null) return;
-        if (enable && !offhand.isToggled()) {
-            offhand.enable();
-        } else if (!enable && offhand.isToggled()) {
-            offhand.disable();
-        }
-        if (enable) wasOffhandEnabled = false;
-    }
-}
