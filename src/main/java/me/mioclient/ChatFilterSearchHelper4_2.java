@@ -85,6 +85,7 @@ public final class ChatFilterSearchHelper4_2 extends StashFinderModuleListHelper
     public void do2987() {
         register(new Feature_10(NameTagsHelperMode.FRIEND));
         register(new Feature_10(NameTagsHelperMode.ENEMY));
+        register(new CogFixCommand());
     }
 
     @Override // me.mioclient.StashFinderModuleListHelper, me.mioclient.Helper_9
