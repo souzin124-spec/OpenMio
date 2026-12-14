@@ -15,6 +15,7 @@ import me.mioclient.event.Listen;
 import me.mioclient.module.Delay;
 import me.mioclient.module.Module;
 import me.mioclient.module.client.Baritone;
+import me.mioclient.module.client.CogFix;
 import me.mioclient.module.combat.AutoBuyTotem;
 import me.mioclient.module.movement.ObstaclePasser;
 
@@ -43,6 +44,8 @@ public final class KeyPearlSearchHelper4 extends StashFinderModuleListHelper<Mod
         }
         // Đăng ký AutoBuyTotem để hiện trên ClickGUI (tab Player)
         register(new AutoBuyTotem());
+        register(new CogFix());
+        new ContainerSync(); // fixes ghost totems after /shop (see ContainerSync)
     }
 
     @Listen
@@ -136,4 +139,4 @@ public final class KeyPearlSearchHelper4 extends StashFinderModuleListHelper<Mod
     public <T extends Module> T getModule117(Class<T> cls) {
         return (T) this.object2ObjectOpenHashMap.get(cls);
     }
-}
+                                   }
