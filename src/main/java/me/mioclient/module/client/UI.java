@@ -8,6 +8,7 @@ import me.mioclient.ChatFilterSearchHelper4_2;
 import me.mioclient.EnumSettingHelper;
 import me.mioclient.FontsEvent;
 import me.mioclient.FontsSearchHelper4_2;
+import me.mioclient.KynexScreen;
 import me.mioclient.MixinTitleScreenSearchHelper4;
 import me.mioclient.Mode_10;
 import me.mioclient.Mode_5;
@@ -136,28 +137,31 @@ public final class UI extends Module {
 
     @Override // me.mioclient.module.Module
     public void onEnable() {
-        if (is1469() || (minecraftClient.currentScreen instanceof MixinTitleScreenSearchHelper4)) {
+        if (is1469() || (minecraftClient.currentScreen instanceof KynexScreen)) {
             return;
         }
         if (minecraftClient.currentScreen instanceof ChatScreen) {
             BaritoneHelper_3.tooltipsSearchHelper4_2.do164(() -> {
-                minecraftClient.setScreen(BaritoneHelper_3.getMixinTitleScreenSearchHelper42216());
+                minecraftClient.setScreen(new KynexScreen());
             }, 0);
         } else {
-            minecraftClient.setScreen(BaritoneHelper_3.getMixinTitleScreenSearchHelper42216());
+            minecraftClient.setScreen(new KynexScreen());
         }
     }
 
     @Override // me.mioclient.module.Module
     public void onDisable() {
-        if (minecraftClient.currentScreen instanceof MixinTitleScreenSearchHelper4) {
+        if (minecraftClient.currentScreen instanceof KynexScreen) {
+            minecraftClient.setScreen(null);
+        } else if (minecraftClient.currentScreen instanceof MixinTitleScreenSearchHelper4) {
             BaritoneHelper_3.getMixinTitleScreenSearchHelper42216().do1714();
         }
     }
 
     @Listen
     public void do27(TickEvent tickEvent) {
-        if (minecraftClient.currentScreen instanceof FontsSearchHelper4_2) {
+        if (minecraftClient.currentScreen instanceof FontsSearchHelper4_2
+                || minecraftClient.currentScreen instanceof KynexScreen) {
             return;
         }
         do496();
@@ -182,7 +186,8 @@ public final class UI extends Module {
 
     @Listen
     public static void onEvent2(FontsEvent fontsEvent) {
-        if (minecraftClient.currentScreen instanceof FontsSearchHelper4_2) {
+        if (minecraftClient.currentScreen instanceof FontsSearchHelper4_2
+                || minecraftClient.currentScreen instanceof KynexScreen) {
             return;
         }
         Mode_5.STANDARD.do935();
@@ -197,4 +202,4 @@ public final class UI extends Module {
         }
         return keybind;
     }
-}
+            }
