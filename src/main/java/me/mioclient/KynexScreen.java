@@ -806,7 +806,7 @@ public final class KynexScreen extends Screen implements SearchHelper_4 {
     private static String fmt(Object v) {
         if (v instanceof Integer || v instanceof Long) return String.valueOf(v);
         String s = String.format(Locale.ROOT, "%.2f", ((Number) v).doubleValue());
-        if (s.contains(".")) s = s.replaceAll("0+$", "").replaceAll("\\.$", "");
+        if (s.contains(".")) s = s.replaceAll("0+\( ", "").replaceAll("\\. \)", "");
         return s;
     }
 
@@ -1391,4 +1391,4 @@ public final class KynexScreen extends Screen implements SearchHelper_4 {
         KynexTheme.save();
         super.removed();
     }
-}
+    }
