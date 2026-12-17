@@ -105,7 +105,7 @@ public final class KynexScreen extends Screen implements SearchHelper_4 {
 
     // text input
     private StringBuilder focusBuf;
-    private java.lang.Runnable focusCommit;
+    private Runnable focusCommit;
 
     // pages
     private final StringBuilder cfgName = new StringBuilder();
@@ -328,7 +328,7 @@ public final class KynexScreen extends Screen implements SearchHelper_4 {
     // ------------------------------------------------------------------ navigation
 
     private void select(Nav n) {
-        blur();
+        unfocus();
         view = n.view;
         if (n.cat != null) category = n.cat;
         scroll = 0;
@@ -513,7 +513,7 @@ public final class KynexScreen extends Screen implements SearchHelper_4 {
         return (System.currentTimeMillis() / 500) % 2 == 0;
     }
 
-    private void iconButton(DrawContext c, int x, int y, int s, String[] icon, boolean on, java.lang.Runnable r) {
+    private void iconButton(DrawContext c, int x, int y, int s, String[] icon, boolean on, Runnable r) {
         boolean hov = hover(x, y, s, s);
         KynexDraw.round(c, x, y, s, s, s / 2, on ? cMid() : (hov ? cBorder() : cField()));
         KynexDraw.icon(c, icon, x + (s - KynexDraw.iconW(icon)) / 2, y + (s - KynexDraw.iconH(icon)) / 2,
@@ -542,7 +542,7 @@ public final class KynexScreen extends Screen implements SearchHelper_4 {
 
     // ------------------------------------------------------------------ small widgets
 
-    private void button(DrawContext c, int x, int y, int w, int h, String label, boolean accent, java.lang.Runnable r) {
+    private void button(DrawContext c, int x, int y, int w, int h, String label, boolean accent, Runnable r) {
         boolean hov = hover(x, y, w, h);
         int bg = accent ? KynexDraw.mix(cA(), cB(), hov ? 0.7f : 0.4f) : (hov ? cBorder() : cField());
         KynexDraw.round(c, x, y, w, h, 6, bg);
@@ -951,7 +951,7 @@ public final class KynexScreen extends Screen implements SearchHelper_4 {
         }
     }
 
-    private void modeButton(DrawContext c, int x, int y, String[] icon, boolean on, java.lang.Runnable r) {
+    private void modeButton(DrawContext c, int x, int y, String[] icon, boolean on, Runnable r) {
         KynexDraw.round(c, x, y, 22, 14, 5, on ? cMid() : cField());
         KynexDraw.icon(c, icon, x + (22 - KynexDraw.iconW(icon)) / 2, y + (14 - KynexDraw.iconH(icon)) / 2,
                 on ? 0xFFFFFFFF : cSub());
@@ -1019,7 +1019,7 @@ public final class KynexScreen extends Screen implements SearchHelper_4 {
         else BaritoneHelper_3.searchHelper4_14.do523(n);
         status = "Added " + n;
         friendName.setLength(0);
-        blur();
+        unfocus();
     }
 
     // ------------------------------------------------------------------ configs page
@@ -1039,7 +1039,7 @@ public final class KynexScreen extends Screen implements SearchHelper_4 {
                 presets().do39(n);
                 status = "Saved " + n;
                 cfgName.setLength(0);
-                blur();
+                unfocus();
             } catch (Throwable t) {
                 status = "Could not save";
             }
@@ -1205,15 +1205,15 @@ public final class KynexScreen extends Screen implements SearchHelper_4 {
 
     // ------------------------------------------------------------------ text focus
 
-    private void focus(StringBuilder buf, java.lang.Runnable commit) {
-        if (focusBuf != null && focusBuf != buf) blur();
+    private void focus(StringBuilder buf, Runnable commit) {
+        if (focusBuf != null && focusBuf != buf) unfocus();
         focusBuf = buf;
         focusCommit = commit;
     }
 
-    private void blur() {
+    private void unfocus() {
         StringBuilder b = focusBuf;
-        java.lang.Runnable r = focusCommit;
+        Runnable r = focusCommit;
         focusBuf = null;
         focusCommit = null;
         if (b != null && r != null) r.run();
@@ -1236,7 +1236,7 @@ public final class KynexScreen extends Screen implements SearchHelper_4 {
             return true;
         }
 
-        blur();
+        unfocus();
 
         Zone hit = null;
         for (int i = zones.size() - 1; i >= 0; i--) {
@@ -1340,7 +1340,7 @@ public final class KynexScreen extends Screen implements SearchHelper_4 {
             if (key == GLFW.GLFW_KEY_BACKSPACE) {
                 if (focusBuf.length() > 0) focusBuf.setLength(focusBuf.length() - 1);
             } else if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER || key == GLFW.GLFW_KEY_ESCAPE) {
-                blur();
+                unfocus();
             } else if (ctrl && key == GLFW.GLFW_KEY_V) {
                 try {
                     String clip = minecraftClient.keyboard.getClipboard();
@@ -1392,7 +1392,7 @@ public final class KynexScreen extends Screen implements SearchHelper_4 {
 
     @Override
     public void removed() {
-        blur();
+        unfocus();
         KynexTheme.save();
         super.removed();
     }
