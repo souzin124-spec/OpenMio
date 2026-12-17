@@ -105,7 +105,7 @@ public final class KynexScreen extends Screen implements SearchHelper_4 {
 
     // text input
     private StringBuilder focusBuf;
-    private Runnable focusCommit;
+    private java.lang.Runnable focusCommit;
 
     // pages
     private final StringBuilder cfgName = new StringBuilder();
@@ -513,7 +513,7 @@ public final class KynexScreen extends Screen implements SearchHelper_4 {
         return (System.currentTimeMillis() / 500) % 2 == 0;
     }
 
-    private void iconButton(DrawContext c, int x, int y, int s, String[] icon, boolean on, Runnable r) {
+    private void iconButton(DrawContext c, int x, int y, int s, String[] icon, boolean on, java.lang.Runnable r) {
         boolean hov = hover(x, y, s, s);
         KynexDraw.round(c, x, y, s, s, s / 2, on ? cMid() : (hov ? cBorder() : cField()));
         KynexDraw.icon(c, icon, x + (s - KynexDraw.iconW(icon)) / 2, y + (s - KynexDraw.iconH(icon)) / 2,
@@ -542,7 +542,7 @@ public final class KynexScreen extends Screen implements SearchHelper_4 {
 
     // ------------------------------------------------------------------ small widgets
 
-    private void button(DrawContext c, int x, int y, int w, int h, String label, boolean accent, Runnable r) {
+    private void button(DrawContext c, int x, int y, int w, int h, String label, boolean accent, java.lang.Runnable r) {
         boolean hov = hover(x, y, w, h);
         int bg = accent ? KynexDraw.mix(cA(), cB(), hov ? 0.7f : 0.4f) : (hov ? cBorder() : cField());
         KynexDraw.round(c, x, y, w, h, 6, bg);
@@ -806,7 +806,12 @@ public final class KynexScreen extends Screen implements SearchHelper_4 {
     private static String fmt(Object v) {
         if (v instanceof Integer || v instanceof Long) return String.valueOf(v);
         String s = String.format(Locale.ROOT, "%.2f", ((Number) v).doubleValue());
-        if (s.contains(".")) s = s.replaceAll("0+\( ", "").replaceAll("\\. \)", "");
+        if (s.indexOf('.') >= 0) {
+            int end = s.length();
+            while (end > 0 && s.charAt(end - 1) == '0') end--;
+            if (end > 0 && s.charAt(end - 1) == '.') end--;
+            s = s.substring(0, end);
+        }
         return s;
     }
 
@@ -946,7 +951,7 @@ public final class KynexScreen extends Screen implements SearchHelper_4 {
         }
     }
 
-    private void modeButton(DrawContext c, int x, int y, String[] icon, boolean on, Runnable r) {
+    private void modeButton(DrawContext c, int x, int y, String[] icon, boolean on, java.lang.Runnable r) {
         KynexDraw.round(c, x, y, 22, 14, 5, on ? cMid() : cField());
         KynexDraw.icon(c, icon, x + (22 - KynexDraw.iconW(icon)) / 2, y + (14 - KynexDraw.iconH(icon)) / 2,
                 on ? 0xFFFFFFFF : cSub());
@@ -1200,7 +1205,7 @@ public final class KynexScreen extends Screen implements SearchHelper_4 {
 
     // ------------------------------------------------------------------ text focus
 
-    private void focus(StringBuilder buf, Runnable commit) {
+    private void focus(StringBuilder buf, java.lang.Runnable commit) {
         if (focusBuf != null && focusBuf != buf) blur();
         focusBuf = buf;
         focusCommit = commit;
@@ -1208,7 +1213,7 @@ public final class KynexScreen extends Screen implements SearchHelper_4 {
 
     private void blur() {
         StringBuilder b = focusBuf;
-        Runnable r = focusCommit;
+        java.lang.Runnable r = focusCommit;
         focusBuf = null;
         focusCommit = null;
         if (b != null && r != null) r.run();
@@ -1339,7 +1344,7 @@ public final class KynexScreen extends Screen implements SearchHelper_4 {
             } else if (ctrl && key == GLFW.GLFW_KEY_V) {
                 try {
                     String clip = minecraftClient.keyboard.getClipboard();
-                    if (clip != null) focusBuf.append(clip.replaceAll("[\\r\\n]", ""));
+                    if (clip != null) focusBuf.append(clip.replace((char) 13, ' ').replace((char) 10, ' '));
                     if (focusBuf.length() > 64) focusBuf.setLength(64);
                 } catch (Throwable ignored) {
                 }
@@ -1391,4 +1396,4 @@ public final class KynexScreen extends Screen implements SearchHelper_4 {
         KynexTheme.save();
         super.removed();
     }
-    }
+}
