@@ -1344,7 +1344,7 @@ public final class KynexScreen extends Screen implements SearchHelper_4 {
             } else if (ctrl && key == GLFW.GLFW_KEY_V) {
                 try {
                     String clip = minecraftClient.keyboard.getClipboard();
-                    if (clip != null) focusBuf.append(clip.replaceAll("[\\r\\n]", ""));
+                    if (clip != null) focusBuf.append(clip.replace((char) 13, ' ').replace((char) 10, ' '));
                     if (focusBuf.length() > 64) focusBuf.setLength(64);
                 } catch (Throwable ignored) {
                 }
