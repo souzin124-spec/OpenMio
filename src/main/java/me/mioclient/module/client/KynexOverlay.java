@@ -1396,4 +1396,4 @@ public final class KynexScreen extends Screen implements SearchHelper_4 {
         KynexTheme.save();
         super.removed();
     }
-    }
+}
