@@ -328,7 +328,7 @@ public final class KynexScreen extends Screen implements SearchHelper_4 {
     // ------------------------------------------------------------------ navigation
 
     private void select(Nav n) {
-        blur();
+        clearFocus();
         view = n.view;
         if (n.cat != null) category = n.cat;
         scroll = 0;
@@ -1019,7 +1019,7 @@ public final class KynexScreen extends Screen implements SearchHelper_4 {
         else BaritoneHelper_3.searchHelper4_14.do523(n);
         status = "Added " + n;
         friendName.setLength(0);
-        blur();
+        clearFocus();
     }
 
     // ------------------------------------------------------------------ configs page
@@ -1039,7 +1039,7 @@ public final class KynexScreen extends Screen implements SearchHelper_4 {
                 presets().do39(n);
                 status = "Saved " + n;
                 cfgName.setLength(0);
-                blur();
+                clearFocus();
             } catch (Throwable t) {
                 status = "Could not save";
             }
@@ -1206,12 +1206,12 @@ public final class KynexScreen extends Screen implements SearchHelper_4 {
     // ------------------------------------------------------------------ text focus
 
     private void focus(StringBuilder buf, java.lang.Runnable commit) {
-        if (focusBuf != null && focusBuf != buf) blur();
+        if (focusBuf != null && focusBuf != buf) clearFocus();
         focusBuf = buf;
         focusCommit = commit;
     }
 
-    private void blur() {
+    private void clearFocus() {
         StringBuilder b = focusBuf;
         java.lang.Runnable r = focusCommit;
         focusBuf = null;
@@ -1236,7 +1236,7 @@ public final class KynexScreen extends Screen implements SearchHelper_4 {
             return true;
         }
 
-        blur();
+        clearFocus();
 
         Zone hit = null;
         for (int i = zones.size() - 1; i >= 0; i--) {
@@ -1340,7 +1340,7 @@ public final class KynexScreen extends Screen implements SearchHelper_4 {
             if (key == GLFW.GLFW_KEY_BACKSPACE) {
                 if (focusBuf.length() > 0) focusBuf.setLength(focusBuf.length() - 1);
             } else if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER || key == GLFW.GLFW_KEY_ESCAPE) {
-                blur();
+                clearFocus();
             } else if (ctrl && key == GLFW.GLFW_KEY_V) {
                 try {
                     String clip = minecraftClient.keyboard.getClipboard();
@@ -1392,7 +1392,7 @@ public final class KynexScreen extends Screen implements SearchHelper_4 {
 
     @Override
     public void removed() {
-        blur();
+        clearFocus();
         KynexTheme.save();
         super.removed();
     }
