@@ -10,8 +10,12 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.network.packet.c2s.play.ClickSlotC2SPacket;
 import net.minecraft.network.packet.c2s.play.CloseHandledScreenC2SPacket;
+import net.minecraft.network.packet.c2s.play.PlayerActionC2SPacket;
+import net.minecraft.network.packet.c2s.play.UpdateSelectedSlotC2SPacket;
 import net.minecraft.network.packet.s2c.play.EntityStatusS2CPacket;
 import net.minecraft.screen.slot.SlotActionType;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Direction;
 
 /**
  * Fixes "ghost totems".
@@ -25,8 +29,9 @@ import net.minecraft.screen.slot.SlotActionType;
  * This class (always active, independent of the Offhand module):
  *  1. forces a full inventory resync whenever a container closes;
  *  2. closes a container that stays open without any screen (stale handler);
- *  3. on a totem pop while a container is open: fixes the offhand on the client and closes the
- *     container so the next totem can be equipped;
+ *  3. on a totem pop while a container is open (e.g. /shop): the container stays OPEN. The next
+ *     totem is moved to the offhand with the hand-swap packet, which works with a container open
+ *     (the totem has to be in the hotbar for this);
  *  4. exposes {@link #shopPause} (Offhand pauses while AutoBuyTotem runs) and
  *     {@link #lastSelfPopMs} (AutoBuyTotem stops when you pop).
  */
@@ -93,12 +98,46 @@ public final class ContainerSync implements SearchHelper_4 {
             if (p == null || p.currentScreenHandler == p.playerScreenHandler) {
                 return; // no container: the Offhand module handles the pop as usual
             }
+            // The popped totem is gone on the server; make the client see that too.
             if (!p.getMainHandStack().isOf(Items.TOTEM_OF_UNDYING)
                     && p.getOffHandStack().isOf(Items.TOTEM_OF_UNDYING)) {
                 p.getOffHandStack().decrement(1);
             }
-            closeContainer();
+            swapTotemFromHotbar();
         });
+    }
+
+    /**
+     * Puts the next hotbar totem into the offhand without touching the open container:
+     * select its slot, swap hands, select the old slot again.
+     */
+    public static boolean swapTotemFromHotbar() {
+        var p = minecraftClient.player;
+        if (p == null || p.networkHandler == null) {
+            return false;
+        }
+        var inv = p.getInventory();
+        int slot = -1;
+        for (int i = 0; i < 9; i++) {
+            if (inv.getStack(i).isOf(Items.TOTEM_OF_UNDYING)) {
+                slot = i;
+                break;
+            }
+        }
+        if (slot < 0) {
+            return false;
+        }
+        int previous = inv.selectedSlot;
+        var handler = p.networkHandler;
+        if (slot != previous) {
+            handler.sendPacket(new UpdateSelectedSlotC2SPacket(slot));
+        }
+        handler.sendPacket(new PlayerActionC2SPacket(
+                PlayerActionC2SPacket.Action.SWAP_ITEM_WITH_OFFHAND, BlockPos.ORIGIN, Direction.DOWN));
+        if (slot != previous) {
+            handler.sendPacket(new UpdateSelectedSlotC2SPacket(previous));
+        }
+        return true;
     }
 
     private boolean hiddenByShop() {
