@@ -143,12 +143,6 @@ public class AutoBuyTotem extends Module {
             return;
         }
 
-        // Popped a totem during the run: you are in danger, stop and let Offhand protect you.
-        if (stage != Stage.IDLE && stage != Stage.DONE && ContainerSync.lastSelfPopMs > runStart) {
-            fail("Vua bi no totem -> dung mua de tu bao ve");
-            return;
-        }
-
         if (shouldHideShop() && isGuiOpen() && minecraftClient.currentScreen == null) {
             KeyBinding.unpressAll();
         }
